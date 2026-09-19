@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Turnstile — usage{% endblock %}
+{% block content %}
+<h1>Usage</h1>
+<p class="muted">Your token usage through the gateway, attributed by key and model.</p>
+
+<div class="cards">
+  <div class="card mini"><div class="v" id="t-total">—</div><div class="k">Total tokens</div></div>
+  <div class="card mini"><div class="v" id="t-input">—</div><div class="k">Input</div></div>
+  <div class="card mini"><div class="v" id="t-output">—</div><div class="k">Output</div></div>
+  <div class="card mini"><div class="v" id="t-req">—</div><div class="k">Requests</div></div>
+</div>
+
+<div class="filters">
+  <label>From <input type="date" id="f-from"></label>
+  <label>To <input type="date" id="f-to"></label>
+  <label>Model
+    <select id="f-model"><option value="">all</option></select>
+  </label>
+  <label>Key
+    <select id="f-key"><option value="">all</option></select>
+  </label>
+  <label>Bucket
+    <select id="f-bucket">
+      <option value="daily">daily</option><option value="hourly">hourly</option><option value="monthly">monthly</option>
+    </select>
+  </label>
+</div>
+
+<div class="card">
+  <h2>Tokens over time</h2>
+  <svg id="chart" viewBox="0 0 640 180" preserveAspectRatio="none" style="width:100%;height:180px"></svg>
+</div>
+
+<h2>By model</h2>
+<table><thead><tr><th>Model</th><th>Requests</th><th>Total tokens</th></tr></thead><tbody id="by-model"></tbody></table>
+
+<h2>Recent requests</h2>
+<table>
+  <thead><tr><th>Time</th><th>Model</th><th>Key</th><th>In</th><th>Out</th><th>Total</th><th>ms</th><th>Status</th></tr></thead>
+  <tbody id="recent"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+</table>
+<div id="flash" class="flash"></div>
+
+<script>
+const fmt = n => (n ?? 0).toLocaleString();
+async function fetchUsage(){
+  const params = new URLSearchParams();
+  if (document.getElementById("f-from").value) params.set("from", document.getElementById("f-from").value);
+  if (document.getElementById("f-to").value) params.set("to", document.getElementById("f-to").value);
+  const m = document.getElementById("f-model").value, k = document.getElementById("f-key").value;
+  if (m) params.set("model", m);
+  if (k) params.set("key_id", k);
+  params.set("bucket", document.getElementById("f-bucket").value);
+  const r = await fetch("/api/v1/usage?" + params);
+  if (!r.ok){ const f = document.getElementById("flash"); f.textContent = "Error: " + r.status; f.className = "flash show bad"; return; }
+  const d = await r.json();
+  document.getElementById("t-total").textContent = fmt(d.totals.total_tokens);
+  document.getElementById("t-input").textContent = fmt(d.totals.input_tokens);
+  document.getElementById("t-output").textContent = fmt(d.totals.output_tokens);
+  document.getElementById("t-req").textContent = fmt(d.totals.requests);
+  drawChart(d.series);
+  document.getElementById("by-model").innerHTML = d.by_model.map(x =>
+    `<tr><td>${x.model || "—"}</td><td>${fmt(x.requests)}</td><td>${fmt(x.total_tokens)}</td></tr>`).join("") ||
+    '<tr><td colspan="3" class="muted">No usage yet.</td></tr>';
+  document.getElementById("recent").innerHTML = d.recent.map(x => `<tr>
+    <td>${x.ts ? new Date(x.ts).toISOString().slice(0,16) : "—"}</td>
+    <td>${x.model || "—"}</td><td class="mono">${x.key_prefix || "—"}</td>
+    <td>${fmt(x.input_tokens)}</td><td>${fmt(x.output_tokens)}</td><td>${fmt(x.total_tokens)}</td>
+    <td>${x.duration_ms ?? "—"}</td><td>${x.status || "—"}</td></tr>`).join("") ||
+    '<tr><td colspan="8" class="muted">No usage yet.</td></tr>';
+}
+function drawChart(series){
+  const svg = document.getElementById("chart");
+  svg.innerHTML = "";
+  const max = Math.max(1, ...series.map(s => s.input_tokens + s.output_tokens));
+  const W = 640, H = 180, bw = 36;
+  series.forEach((s, i) => {
+    const x = 8 + i * (bw + 10);
+    const h1 = Math.max(1, (s.input_tokens / max) * (H - 30));
+    const h2 = Math.max(1, (s.output_tokens / max) * (H - 30));
+    const y = H - 20;
+    const inBar = `<rect x="${x}" y="${y - h1}" width="${bw/2 - 1}" height="${h1}" fill="#2F6FB0"><title>in ${s.input_tokens}</title></rect>`;
+    const outBar = `<rect x="${x + bw/2 + 1}" y="${y - h2}" width="${bw/2 - 1}" height="${h2}" fill="#0E7A4B"><title>out ${s.output_tokens}</title></rect>`;
+    const label = `<text x="${x + bw/2}" y="${H - 4}" font-size="9" text-anchor="middle">${(s.ts||"").slice(0,10)}</text>`;
+    svg.insertAdjacentHTML("beforeend", inBar + outBar + label);
+  });
+  if (!series.length) svg.insertAdjacentHTML("beforeend", `<text x="320" y="90" text-anchor="middle" fill="#8A988F" font-size="13">No usage in range</text>`);
+}
+async function init(){
+  const mr = await fetch("/api/v1/usage/models");
+  const msel = document.getElementById("f-model");
+  (await mr.json()).models.forEach(m => msel.insertAdjacentHTML("beforeend", `<option value="${m}">${m}</option>`));
+  const kr = await fetch("/api/v1/keys");
+  const ksel = document.getElementById("f-key");
+  (await kr.json()).forEach(k => ksel.insertAdjacentHTML("beforeend", `<option value="${k.id}">${k.key_prefix}</option>`));
+  fetchUsage();
+}
+["f-from","f-to","f-model","f-key","f-bucket"].forEach(id => document.getElementById(id).addEventListener("change", fetchUsage));
+init();
+</script>
+<style>
+.cards{display:flex;gap:12px;flex-wrap:wrap}
+.card.mini{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 18px;min-width:120px}
+.card.mini .v{font:600 22px var(--mono);color:var(--accent);font-variant-numeric:tabular-nums}
+.card.mini .k{font-size:12px;color:var(--muted);margin-top:2px}
+.filters{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:14px 0}
+.filters label{font-size:13px;color:var(--muted)}
+.filters input,.filters select{padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+</style>
+{% endblock %}

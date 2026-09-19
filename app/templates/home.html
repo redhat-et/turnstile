@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Turnstile — access and keys for your model gateway{% endblock %}
+{% block content %}
+{% if not user %}
+  <h1>One place for keys and usage.</h1>
+  <p class="muted">Turnstile lets you request access, mint <code>ts-</code> API keys, and track
+  your token usage on the model gateway. Sign in to get started.</p>
+  <p><a href="/auth/login"><button>Sign in with GitHub</button></a></p>
+{% elif user.status == "pending" %}
+  <h1>Request access</h1>
+  <p class="muted">You're signed in as <strong>{{ user.username }}</strong>, but you don't have access
+  yet. Request it and an approver will review your request.</p>
+  <p><button id="req">Request access</button></p>
+  <div id="flash" class="flash"></div>
+  <script>
+    document.getElementById("req").addEventListener("click", async () => {
+      const r = await fetch("/api/access/request", {method:"POST", headers:{"X-CSRF-Token":"{{ csrf }}"}});
+      const j = await r.json();
+      const f = document.getElementById("flash");
+      f.textContent = r.ok ? "Request submitted — you'll get access once an approver approves it."
+                          : ("Error: " + (j.detail || r.status));
+      f.className = "flash show " + (r.ok ? "good" : "bad");
+    });
+  </script>
+{% elif user.status == "rejected" %}
+  <h1>Access denied</h1>
+  <p class="muted">Your request for access was not approved. Contact an approver if you think this is a mistake.</p>
+{% else %}
+  <h1>Welcome, {{ user.username }}</h1>
+  <p class="muted">You have access. Manage your API keys, and (soon) watch your usage land here.</p>
+  <p><a href="/keys"><button>Manage keys</button></a>
+  {% if user.is_approver %}<a href="/approvals" style="margin-left:8px"><button class="ghost">Approvals</button></a>{% endif %}</p>
+{% endif %}
+{% endblock %}

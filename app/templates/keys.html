@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Turnstile — keys{% endblock %}
+{% block content %}
+<h1>API keys</h1>
+<p class="muted">Each key works against the gateway with <code>Authorization: Bearer ts-…</code>.
+The full key is shown <strong>only once</strong>, at creation.</p>
+
+<div class="card">
+  <h2>Create a key</h2>
+  <form id="create">
+    <label class="muted" for="name">Name</label>
+    <input type="text" id="name" name="name" placeholder="work-laptop" required>
+    <label class="muted" style="margin-left:10px" for="exp">Expires in (optional)</label>
+    <input type="text" id="exp" name="exp" placeholder="30d / 12h / 30m">
+    <button type="submit" style="margin-left:10px">Create</button>
+  </form>
+  <div id="flash" class="flash"></div>
+  <div id="newkey" style="display:none">
+    <p class="hint">Copy this now — it will not be shown again:</p>
+    <div class="keybox" id="keytext"></div>
+  </div>
+</div>
+
+<h2>Your keys</h2>
+<table>
+  <thead><tr><th>Prefix</th><th>Name</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+  <tbody id="rows"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+</table>
+
+<script>
+const CSRF = "{{ csrf }}";
+function badge(s){ const c = {active:"",revoked:"revoked",expired:"expired"}[s]||"pending"; return `<span class="badge ${c}">${s}</span>`; }
+function fmt(t){ return t ? new Date(t).toISOString().slice(0,10) : "—"; }
+async function load(){
+  const r = await fetch("/api/v1/keys");
+  const keys = await r.json();
+  const rows = document.getElementById("rows");
+  if (!keys.length){ rows.innerHTML = '<tr><td colspan="7" class="muted">No keys yet.</td></tr>'; return; }
+  rows.innerHTML = keys.map(k => `<tr>
+    <td class="mono">${k.key_prefix}</td><td>${k.name}</td><td>${badge(k.status)}</td>
+    <td>${fmt(k.created_at)}</td><td>${fmt(k.expires_at)}</td><td>${fmt(k.last_used_at)}</td>
+    <td>${k.status === "active" ? `<button class="danger" onclick="revoke('${k.id}')">Revoke</button>` : ""}</td>
+  </tr>`).join("");
+}
+async function revoke(id){
+  if (!confirm("Revoke this key? It will stop working immediately.")) return;
+  await fetch("/api/v1/keys/" + id, {method:"DELETE", headers:{"X-CSRF-Token":CSRF}});
+  load();
+}
+document.getElementById("create").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = document.getElementById("flash");
+  const r = await fetch("/api/v1/keys", {method:"POST",
+    headers:{"Content-Type":"application/json","X-CSRF-Token":CSRF},
+    body: JSON.stringify({name: document.getElementById("name").value,
+                         expires_in: document.getElementById("exp").value || null})});
+  const j = await r.json();
+  if (!r.ok){ f.textContent = "Error: " + (j.detail || r.status); f.className = "flash show bad"; return; }
+  document.getElementById("keytext").textContent = j.key;
+  document.getElementById("newkey").style.display = "block";
+  document.getElementById("name").value = ""; document.getElementById("exp").value = "";
+  load();
+});
+load();
+</script>
+{% endblock %}

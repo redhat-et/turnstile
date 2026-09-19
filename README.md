@@ -1,0 +1,78 @@
+# Turnstile
+
+Keys and usage for your model gateway. A web UI + HTTP API for access and API
+key management, designed to sit in front of a Praxis (+ Praxis AI) gateway.
+
+```
+turnstile/
+  app/            # FastAPI + Jinja2 (server-rendered) + Postgres: webui + API
+  gateway/        # (M2) praxis-ai config + custom filters (key validation, usage)
+  tests/          # unit/ (pure) + integration/ (real Postgres via podman)
+  manage.py       # operator CLI: db-init, seed-user, approve/reject/revoke, list-users
+```
+
+## Identity + access
+
+- **GitHub OAuth (phase 1)** is authentication only. Authorization is Turnstile's:
+  a user is `active` if seeded out of band or approved by an approver.
+- **Access workflow**: unseeded users land on "Request access"; approvers approve/reject.
+- **Out-of-band seeding** (env): `TURNSTILE_SEED_ACTIVE=github:modden`, `TURNSTILE_APPROVERS=github:benny`
+- Operator CLI: `python3 manage.py seed-user github:modden --approver`, `approve/reject/revoke/promote`, `list-users`.
+
+## API keys
+
+- Format `ts-<keyid>_<secret>` — `keyid` = 96-bit random (embedded per-key salt),
+  `secret` = 256-bit random, base62.
+- Stored: `SHA-256("ts-:" + keyid + "\x00" + secret)` only. Full key shown once at
+  creation; UI/list/detail/logs show only the prefix. Optional per-key `expires_in`.
+- Validation (from the gateway): `POST /internal/keys/validate` (shared secret).
+
+## Run
+
+```sh
+make setup          # create .venv + deps
+make run           # uvicorn on :8100 (needs DATABASE_URL)
+make test         # unit tests (fast)
+make itest       # integration tests (spins a throwaway Postgres via podman)
+```
+
+### Env
+
+| Variable | Purpose |
+|----------|---------|
+| `DATABASE_URL` | SQLAlchemy URL (postgresql+psycopg://...) |
+| `SESSION_SECRET` | sign session cookies (required outside dev) |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth app (phase 1) |
+| `TURNSTILE_SEED_ACTIVE` / `TURNSTILE_APPROVERS` | bootstrap cohort + approvers (`provider:identifier`) |
+| `TURNSTILE_INTERNAL_SECRET` | shared secret for `/internal/*` |
+
+## Praxis gateway
+
+Production gateway = praxis-ai + the `turnstile_auth` / `turnstile_usage` filters in
+`gateway/praxis/turnstile-filters/`. The crate is an out-of-tree path dependency of the
+`praxis-ai-proxy` server (auto-registered via `[package.metadata.praxis-filters]`) and is
+built in the praxis-ai checkout at `../.scratch/praxis/ai`.
+
+```sh
+make build-gateway    # cargo build -p praxis-ai-proxy (needs cmake on PATH + openssl-devel)
+make validate-gateway  # praxis-ai -t -c gateway/praxis/gateway.yaml
+TURNSTILE_UPSTREAM_KEY=<provider key> ../.scratch/praxis/ai/target/debug/praxis-ai -c gateway/praxis/gateway.yaml
+```
+
+Pipeline: `turnstile_auth` validates the `ts-` key (with model scoping) →
+`credential_injection` swaps in the provider upstream key → `turnstile_usage` +
+`token_count` record usage at end of stream. The dev gateway is `gateway/python_proxy`.
+
+## Roadmap
+
+- **M1 (done):** scaffold, GitHub OAuth, sessions, seeding, request/approve flow,
+  key CRUD + UI, internal validate. Integration gate green (real Postgres).
+- **M2 (done):** `/internal/usage` ingest (idempotent), `manage.py mint-key`,
+  `gateway/python_proxy` (dev gateway: auth+cache, upstream injection, streaming,
+  usage posting), `gateway/mock_vllm`, `gateway/praxis` config + filter source.
+  E2E gate green: key -> gateway -> vLLM -> usage.
+- **M3 (done):** versioned paths (`/api/v1/*`, `/internal/v1/*`), usage query API
+  (`GET /api/v1/usage`: totals/by_model/by_key/series/recent, filters, buckets,
+  pagination, self-only isolation; `GET /api/v1/usage/models`), `/usage` page
+  with SVG chart + filters. Gate green.
+- **M5:** internal OIDC provider (subject = rhatUUID).

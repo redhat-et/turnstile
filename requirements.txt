@@ -1,0 +1,8 @@
+python-multipart
+fastapi
+uvicorn[standard]
+jinja2
+sqlalchemy>=2.0
+psycopg[binary]
+pydantic
+httpx

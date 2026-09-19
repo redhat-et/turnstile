@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Turnstile — approvals{% endblock %}
+{% block content %}
+<h1>Access approvals</h1>
+<p class="muted">Users below have requested access. Approving grants them the ability to create keys.</p>
+<table>
+  <thead><tr><th>User</th><th>Provider</th><th>Requested</th><th></th></tr></thead>
+  <tbody id="rows"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+</table>
+<div id="flash" class="flash"></div>
+<script>
+const CSRF = "{{ csrf }}";
+async function load(){
+  const r = await fetch("/api/v1/access/requests");
+  const reqs = await r.json();
+  const rows = document.getElementById("rows");
+  if (!reqs.length){ rows.innerHTML = '<tr><td colspan="4" class="muted">No pending requests.</td></tr>'; return; }
+  rows.innerHTML = reqs.map(u => `<tr>
+    <td><strong>${u.username}</strong></td><td>${u.provider}</td>
+    <td>${u.requested_at ? new Date(u.requested_at).toISOString().slice(0,16) : "—"}</td>
+    <td><button onclick="decide('${u.id}','approve')">Approve</button>
+        <button class="ghost" onclick="decide('${u.id}','reject')">Reject</button></td>
+  </tr>`).join("");
+}
+async function decide(id, action){
+  const f = document.getElementById("flash");
+  const r = await fetch(`/api/v1/access/requests/${id}/${action}`, {method:"POST", headers:{"X-CSRF-Token":CSRF}});
+  const j = await r.json();
+  if (!r.ok){ f.textContent = "Error: " + (j.detail || r.status); f.className = "flash show bad"; return; }
+  load();
+}
+load();
+</script>
+{% endblock %}

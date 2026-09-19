@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Turnstile{% endblock %}</title>
+<style>
+:root{
+  --ground:#F4F6F3; --surface:#fff; --ink:#14251D; --muted:#5B6B62;
+  --line:#DDE3DC; --accent:#0E7A4B; --accent-ink:#0A5A37; --accent-wash:#E3F1E8;
+  --amber:#B07818; --amber-wash:#F7ECD8; --code-bg:#14251D; --code-ink:#DCE8DF;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);
+  font:16px/1.6 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+nav{background:var(--surface);border-bottom:1px solid var(--line)}
+nav .inner{max-width:960px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:16px}
+.brand{font-weight:800;font-size:18px;letter-spacing:-.01em;color:var(--ink);text-decoration:none}
+.brand .tag{color:var(--accent)}
+nav .right{margin-left:auto;display:flex;align-items:center;gap:14px}
+nav a{color:var(--accent-ink);text-decoration:none;font-weight:600}
+.wrap{max-width:960px;margin:0 auto;padding:28px 20px}
+h1,h2{letter-spacing:-.015em}
+.muted{color:var(--muted)}
+pre,code,.mono{font-family:var(--mono)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;margin:14px 0}
+table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px}
+th{background:var(--accent-wash)}
+tr:last-child td{border-bottom:none}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font:600 12px var(--mono);background:var(--accent-wash);color:var(--accent-ink)}
+.badge.revoked,.badge.expired{background:var(--amber-wash);color:var(--amber)}
+.badge.pending{background:#EDF1EC;color:var(--muted)}
+input[type=text]{padding:9px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;width:260px}
+button{padding:9px 14px;border:none;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent-ink);border:1px solid var(--line)}
+button.danger{background:#B3261E}
+button:disabled{opacity:.5;cursor:default}
+.error{color:#B3261E;font-size:14px}
+.flash{display:none;padding:10px 14px;border-radius:8px;font-size:14px;margin:10px 0}
+.flash.show{display:block}
+.flash.good{background:var(--accent-wash);color:var(--accent-ink)}
+.flash.bad{background:var(--amber-wash);color:var(--amber)}
+.keybox{font-family:var(--mono);background:var(--code-bg);color:var(--code-ink);padding:12px 14px;border-radius:8px;overflow-x:auto;word-break:break-all}
+.hint{font-size:13px;color:var(--muted)}
+footer{max-width:960px;margin:0 auto;padding:24px 20px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<nav>
+  <div class="inner">
+    <a class="brand" href="/">Turnstile<span class="tag">.</span></a>
+    <div class="right">
+      {% if user %}
+        <span class="muted">{{ user.username }}</span>
+        {% if user.is_active %}<a href="/keys">Keys</a> <a href="/usage">Usage</a>{% endif %}
+        {% if user.is_approver %}<a href="/approvals">Approvals</a>{% endif %}
+        <form method="post" action="/auth/logout" style="margin:0">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="ghost" type="submit">Log out</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</nav>
+<div class="wrap">
+{% block content %}{% endblock %}
+</div>
+<footer>Turnstile — keys and usage for your model gateway.</footer>
+</body>
+</html>
