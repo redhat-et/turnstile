@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -72,6 +72,35 @@ def _openapi():
 app.openapi = _openapi
 
 Base.metadata.create_all(bind=engine)
+
+
+# --------------------------------------------------------------------------- metrics (/metrics, prometheus)
+
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, generate_latest
+
+HTTP_REQUESTS = Counter("turnstile_http_requests_total", "HTTP requests served", ["method", "route", "status"])
+GAUGE_KEYS_ACTIVE = Gauge("turnstile_keys_active", "Active model keys")
+GAUGE_KEYS_REVOKED = Gauge("turnstile_keys_revoked", "Revoked model keys")
+GAUGE_USERS_PENDING = Gauge("turnstile_users_pending", "Users pending approval")
+GAUGE_MGMT_KEYS_ACTIVE = Gauge("turnstile_mgmt_keys_active", "Active management keys")
+
+
+@app.middleware("http")
+async def _metrics_http(request: Request, call_next):
+    response = await call_next(request)
+    route = request.scope.get("route")
+    path = getattr(route, "path", None) or request.url.path
+    HTTP_REQUESTS.labels(method=request.method, route=path, status=response.status_code).inc()
+    return response
+
+
+@app.get("/metrics", tags=["System"], include_in_schema=False)
+def metrics(db: Session = Depends(get_db)):
+    GAUGE_KEYS_ACTIVE.set(db.query(ApiKey).filter(ApiKey.revoked_at.is_(None)).count())
+    GAUGE_KEYS_REVOKED.set(db.query(ApiKey).filter(ApiKey.revoked_at.isnot(None)).count())
+    GAUGE_USERS_PENDING.set(db.query(User).filter(User.status == "pending").count())
+    GAUGE_MGMT_KEYS_ACTIVE.set(db.query(MgmtKey).filter(MgmtKey.revoked_at.is_(None)).count())
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 def _require_csrf(request: Request, user: User) -> None:
