@@ -271,11 +271,6 @@ def ui_access_request(request: Request, user: User = Depends(current_user), db: 
     return _access_request(user, db)
 
 
-@app.post("/api/v1/access/request", tags=["Access"], responses=_responses({"status": "pending"}))
-def api_access_request(user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
-    return _access_request(user, db)
-
-
 def _access_request(user: User, db: Session) -> dict:
     if user.is_active:
         return {"status": user.status, "role": user.role}
