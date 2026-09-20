@@ -53,6 +53,12 @@ def test_openapi_docs(client):
         assert gone not in paths, gone
     tags = {t["name"]: t for t in r.json().get("tags", [])}
     assert "internal" in tags and "Gateway callbacks" in tags["internal"]["description"]
+    for path, ops in r.json()["paths"].items():
+        if not path.startswith("/api/"):
+            continue
+        for method, op in ops.items():
+            body = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {})
+            assert "example" in body, f"missing example for {method.upper()} {path}"
     assert client.get("/docs").status_code == 200
     assert '<a href="/docs">API Docs</a>' in client.get("/", headers={"Accept": "text/html"}).text
 

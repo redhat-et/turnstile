@@ -199,6 +199,12 @@ def models_page(request: Request, user: User = Depends(active_user), db: Session
 
 # --------------------------------------------------------------------------- management-key auth (/api/v1, Bearer tm-)
 
+
+def _responses(example: dict) -> dict:
+    """OpenAPI response examples for /api/v1 docs."""
+    return {200: {"content": {"application/json": {"example": example}}}}
+
+
 def _mgmt_key(request: Request, db: Session = Depends(get_db)) -> User:
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
@@ -242,12 +248,12 @@ def ui_me(user: User = Depends(current_user)):
     return _me(user)
 
 
-@app.get("/api/v1/me", tags=["Users"])
+@app.get("/api/v1/me", tags=["Users"], responses=_responses({"id": "f371e68e-d710-4807-bdfd-2ade08b0dfb3", "provider": "github", "subject": "octocat", "username": "octocat", "display_name": "Octo Cat", "status": "active", "role": "approver"}))
 def api_me(user: User = Depends(_mgmt_key)):
     return _me(user)
 
 
-@app.get("/api/health", tags=["System"])
+@app.get("/api/health", tags=["System"], responses=_responses({"status": "ok", "seed": "TURNSTILE_SEED_ACTIVE/TURNSTILE_APPROVERS configured", "github_oauth": True}))
 def api_health():
     ok, msg = config.seed_state()
     return {"status": "ok" if ok else "degraded", "seed": msg, "github_oauth": bool(config.GITHUB_CLIENT_ID)}
@@ -265,7 +271,7 @@ def ui_access_request(request: Request, user: User = Depends(current_user), db: 
     return _access_request(user, db)
 
 
-@app.post("/api/v1/access/request", tags=["Access"])
+@app.post("/api/v1/access/request", tags=["Access"], responses=_responses({"status": "pending"}))
 def api_access_request(user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     return _access_request(user, db)
 
@@ -286,7 +292,7 @@ def ui_access_requests(user: User = Depends(approver_user), db: Session = Depend
     return _access_requests(db)
 
 
-@app.get("/api/v1/access/requests", tags=["Access"])
+@app.get("/api/v1/access/requests", tags=["Access"], responses=_responses([{"id": "b71f2eaa-1111-2222-3333-444444444444", "username": "newbie", "provider": "github", "requested_at": "2026-09-20T12:00:00+00:00", "display_name": "New Bee"}]))
 def api_access_requests(user: User = Depends(_mgmt_approver), db: Session = Depends(get_db)):
     return _access_requests(db)
 
@@ -306,7 +312,7 @@ def ui_access_approve(user_id: str, request: Request, user: User = Depends(appro
     return _access_decide(db, user, user_id, "active")
 
 
-@app.post("/api/v1/access/requests/{user_id}/approve", tags=["Access"])
+@app.post("/api/v1/access/requests/{user_id}/approve", tags=["Access"], responses=_responses({"id": "b71f2eaa-1111-2222-3333-444444444444", "status": "active"}))
 def api_access_approve(user_id: str, user: User = Depends(_mgmt_approver), db: Session = Depends(get_db)):
     return _access_decide(db, user, user_id, "active")
 
@@ -317,7 +323,7 @@ def ui_access_reject(user_id: str, request: Request, user: User = Depends(approv
     return _access_decide(db, user, user_id, "rejected")
 
 
-@app.post("/api/v1/access/requests/{user_id}/reject", tags=["Access"])
+@app.post("/api/v1/access/requests/{user_id}/reject", tags=["Access"], responses=_responses({"id": "b71f2eaa-1111-2222-3333-444444444444", "status": "rejected"}))
 def api_access_reject(user_id: str, user: User = Depends(_mgmt_approver), db: Session = Depends(get_db)):
     return _access_decide(db, user, user_id, "rejected")
 
@@ -374,7 +380,7 @@ def ui_key_create(payload: KeyCreate, request: Request, user: User = Depends(act
     return _key_create(payload, user, db)
 
 
-@app.post("/api/v1/keys", tags=["Model Keys"])
+@app.post("/api/v1/keys", tags=["Model Keys"], responses=_responses({"id": "c1a9f0aa-aaaa-4bbb-8ccc-dddddddddddd", "key": "ts-1A2b3C4d5E6f_QwErTyUiOpAsDfGhJkLzXcVbNm", "key_prefix": "ts-1A2b3C4d5E6f...", "name": "work-laptop", "expires_at": None, "model_scopes": None, "note": "copy it now; shown only once"}))
 def api_key_create(payload: KeyCreate, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     return _key_create(payload, user, db)
 
@@ -432,7 +438,7 @@ def ui_user_list(user: User = Depends(active_user), db: Session = Depends(get_db
     return _user_list_rows(db)
 
 
-@app.get("/api/v1/users", tags=["Users"])
+@app.get("/api/v1/users", tags=["Users"], responses=_responses([{"id": "f371e68e-d710-4807-bdfd-2ade08b0dfb3", "username": "octocat"}, {"id": "b71f2eaa-1111-2222-3333-444444444444", "username": "newbie"}]))
 def api_user_list(user: User = Depends(_mgmt_approver), db: Session = Depends(get_db)):
     return _user_list_rows(db)
 
@@ -448,7 +454,7 @@ def ui_mgmt_key_list(user: User = Depends(active_user), db: Session = Depends(ge
     return _mgmt_keys_rows(user, db)
 
 
-@app.get("/api/v1/mgmt/keys", tags=["Management Keys"])
+@app.get("/api/v1/mgmt/keys", tags=["Management Keys"], responses=_responses([{"id": "d8b0c1aa-aaaa-4bbb-8ccc-dddddddddddd", "name": "ci-bot", "key_prefix": "tm-9Z8y7X6w5V4u...", "status": "active", "created_at": "2026-09-20T12:00:00+00:00", "last_used_at": "2026-09-20T13:00:00+00:00"}]))
 def api_mgmt_key_list(user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     return _mgmt_keys_rows(user, db)
 
@@ -463,7 +469,7 @@ def ui_mgmt_key_create(payload: MgmtKeyCreate, request: Request, user: User = De
     return _mgmt_key_create(payload, user, db)
 
 
-@app.post("/api/v1/mgmt/keys", tags=["Management Keys"])
+@app.post("/api/v1/mgmt/keys", tags=["Management Keys"], responses=_responses({"id": "d8b0c1aa-aaaa-4bbb-8ccc-dddddddddddd", "key": "tm-9Z8y7X6w5V4u_QwErTyUiOpAsDfGhJkLzXcVbNm", "key_prefix": "tm-9Z8y7X6w5V4u...", "name": "ci-bot", "note": "copy it now; shown only once"}))
 def api_mgmt_key_create(payload: MgmtKeyCreate, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     return _mgmt_key_create(payload, user, db)
 
@@ -486,7 +492,7 @@ def ui_mgmt_key_revoke(key_id: str, request: Request, user: User = Depends(activ
     return _mgmt_key_revoke(db, user, key_id)
 
 
-@app.delete("/api/v1/mgmt/keys/{key_id}", tags=["Management Keys"])
+@app.delete("/api/v1/mgmt/keys/{key_id}", tags=["Management Keys"], responses=_responses({"id": "d8b0c1aa-aaaa-4bbb-8ccc-dddddddddddd", "status": "revoked"}))
 def api_mgmt_key_revoke(key_id: str, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     return _mgmt_key_revoke(db, user, key_id)
 
@@ -508,7 +514,7 @@ def ui_key_list(user: User = Depends(active_user), db: Session = Depends(get_db)
     return _key_list(user, db, user_id)
 
 
-@app.get("/api/v1/keys", tags=["Model Keys"])
+@app.get("/api/v1/keys", tags=["Model Keys"], responses=_responses([{"id": "c1a9f0aa-aaaa-4bbb-8ccc-dddddddddddd", "name": "work-laptop", "key_prefix": "ts-1A2b3C4d5E6f...", "status": "active", "created_at": "2026-09-20T12:00:00+00:00", "expires_at": None, "revoked_at": None, "last_used_at": "2026-09-20T13:00:00+00:00", "model_scopes": None}]))
 def api_key_list(user: User = Depends(_mgmt_key), db: Session = Depends(get_db),
                user_id: str | None = Query(default=None)):
     return _key_list(user, db, user_id)
@@ -536,7 +542,7 @@ def ui_key_detail(key_id: str, user: User = Depends(active_user), db: Session = 
             "last_used_at": key.last_used_at, "model_scopes": key.model_scopes}
 
 
-@app.get("/api/v1/keys/{key_id}", tags=["Model Keys"])
+@app.get("/api/v1/keys/{key_id}", tags=["Model Keys"], responses=_responses({"id": "c1a9f0aa-aaaa-4bbb-8ccc-dddddddddddd", "name": "work-laptop", "key_prefix": "ts-1A2b3C4d5E6f...", "status": "active", "created_at": "2026-09-20T12:00:00+00:00", "expires_at": None, "revoked_at": None, "last_used_at": "2026-09-20T13:00:00+00:00", "model_scopes": None}))
 def api_key_detail(key_id: str, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     key = _owned_key(db, user, key_id)
     return {"id": key.id, "name": key.name, "key_prefix": key.key_prefix, "status": key.effective_status,
@@ -555,7 +561,7 @@ def ui_key_revoke(key_id: str, request: Request, user: User = Depends(active_use
     return {"id": key.id, "status": key.effective_status}
 
 
-@app.delete("/api/v1/keys/{key_id}", tags=["Model Keys"])
+@app.delete("/api/v1/keys/{key_id}", tags=["Model Keys"], responses=_responses({"id": "c1a9f0aa-aaaa-4bbb-8ccc-dddddddddddd", "status": "revoked"}))
 def api_key_revoke(key_id: str, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     key = _owned_key(db, user, key_id)
     if key.revoked_at is None:
@@ -674,7 +680,7 @@ def ui_usage_list(
     return _usage_rows(user, db, from_, to, model, key_id, user_id, bucket, page, page_size)
 
 
-@app.get("/api/v1/usage", tags=["Usage"])
+@app.get("/api/v1/usage", tags=["Usage"], responses=_responses({"totals": {"requests": 3, "input_tokens": 16, "output_tokens": 12, "total_tokens": 42, "cache_read_tokens": 3}, "by_model": [{"model": "deepseek-ai/DeepSeek-V4-Flash-0731", "requests": 3, "total_tokens": 42}], "by_key": [{"key_id": "c1a9f0aa-aaaa-4bbb-8ccc-dddddddddddd", "key_prefix": "ts-1A2b3C4d5E6f...", "requests": 3, "total_tokens": 42}], "series": [{"ts": "2026-09-20T00:00:00", "input_tokens": 16, "output_tokens": 12, "requests": 3}], "recent": [{"ts": "2026-09-20T12:00:00+00:00", "model": "deepseek-ai/DeepSeek-V4-Flash-0731", "key_prefix": "ts-1A2b3C4d5E6f...", "input_tokens": 6, "output_tokens": 2, "total_tokens": 8, "duration_ms": 512, "status": "ok"}], "bucket": "daily", "page": 1}))
 def api_usage_list(
     from_: str | None = Query(default=None, alias="from", description="ISO date or datetime"),
     to: str | None = Query(default=None),
@@ -696,7 +702,7 @@ def ui_usage_models(user: User = Depends(active_user), db: Session = Depends(get
     return _usage_models_rows(user, db, user_id)
 
 
-@app.get("/api/v1/usage/models", tags=["Usage"])
+@app.get("/api/v1/usage/models", tags=["Usage"], responses=_responses({"models": ["deepseek-ai/DeepSeek-V4-Flash-0731", "Inferact/Qwen3.8-Flash-Next-NVFP4"]}))
 def api_usage_models(user: User = Depends(_mgmt_key), db: Session = Depends(get_db),
                    user_id: str | None = Query(default=None)):
     return _usage_models_rows(user, db, user_id)
@@ -707,7 +713,7 @@ def ui_models_list(user: User = Depends(active_user), db: Session = Depends(get_
     return {"models": available_models(db, user)}
 
 
-@app.get("/api/v1/models", tags=["Models"])
+@app.get("/api/v1/models", tags=["Models"], responses=_responses({"models": ["deepseek-ai/DeepSeek-V4-Flash-0731", "Inferact/Qwen3.8-Flash-Next-NVFP4"]}))
 def api_models_list(user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     return {"models": available_models(db, user)}
 
