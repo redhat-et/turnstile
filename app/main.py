@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -688,10 +688,34 @@ def ui_usage_list(
     bucket: str = Query(default="daily"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
+    format: str | None = Query(default=None, pattern="^(csv)?$"),
     user: User = Depends(active_user),
     db: Session = Depends(get_db),
 ):
+    if format == "csv":
+        return _usage_csv(user, db, from_, to, model, key_id, user_id)
     return _usage_rows(user, db, from_, to, model, key_id, user_id, bucket, page, page_size)
+
+
+def _usage_csv(user: User, db: Session, from_, to, model, key_id, user_id) -> PlainTextResponse:
+    import csv
+    import io
+    conds = _usage_conds(user, db, from_, to, model, key_id, user_id)
+    rows = db.query(Usage).filter(*conds).order_by(Usage.ts.asc(), Usage.id.asc()).all()
+    prefix = _usage_key_prefixes(db, _target_user_ids(user, user_id))
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["ts", "model", "key_prefix", "key_id", "user_id", "route", "input_tokens",
+                    "output_tokens", "total_tokens", "cache_read_tokens", "duration_ms", "status", "request_id"])
+    for r in rows:
+        writer.writerow([r.ts.isoformat() if r.ts else "", r.model, prefix.get(r.key_id, ""), r.key_id,
+                        r.user_id, r.route, r.input_tokens, r.output_tokens, r.total_tokens,
+                        r.cache_read_tokens, r.duration_ms, r.status, r.request_id])
+    return PlainTextResponse(
+        buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="usage.csv"'},
+    )
 
 
 @app.get("/api/v1/usage", summary="List usage rows", tags=["Usage"], responses=_responses({"rows": [{"ts": "2026-09-20T12:00:00+00:00", "model": "deepseek-ai/DeepSeek-V4-Flash-0731", "key_id": "c1a9f0aa-aaaa-4bbb-8ccc-dddddddddddd", "key_prefix": "ts-1A2b3C4d5E6f...", "user_id": "4b57c0c0-0000-4aaa-9bbb-cccccccccccc", "route": "chat", "input_tokens": 6, "output_tokens": 2, "total_tokens": 8, "cache_read_tokens": 1, "duration_ms": 512, "status": "ok", "request_id": "req_9f8e7d6c"}], "total_rows": 3, "page": 1}))

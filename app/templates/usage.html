@@ -30,6 +30,7 @@
       <option value="daily">daily</option><option value="hourly">hourly</option><option value="monthly">monthly</option>
     </select>
   </label>
+  <button type="button" id="download" class="ghost">Download CSV</button>
 </div>
 
 <div class="card">
@@ -126,6 +127,18 @@ async function init(){
 });
 const _fuser = document.getElementById("f-user");
 if (_fuser) _fuser.addEventListener("change", fetchUsage);
+document.getElementById("download").addEventListener("click", () => {
+  const params = new URLSearchParams();
+  if (document.getElementById("f-from").value) params.set("from", document.getElementById("f-from").value);
+  if (document.getElementById("f-to").value) params.set("to", document.getElementById("f-to").value);
+  const u = document.getElementById("f-user");
+  if (u && u.value) params.set("user_id", u.value);
+  const m = document.getElementById("f-model").value, k = document.getElementById("f-key").value;
+  if (m) params.set("model", m);
+  if (k) params.set("key_id", k);
+  params.set("format", "csv");
+  window.location = "/_ui/usage?" + params;
+});
 init();
 </script>
 <style>

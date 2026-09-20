@@ -180,3 +180,23 @@ def test_api_usage_raw_pagination(client, login, csrf, monkeypatch):
     # bucket is UI-only and simply ignored on the machine endpoint
     d4 = _api_usage(client, mk, bucket="daily").json()
     assert d4["total_rows"] == 5
+
+
+def test_usage_csv_export(client, login, csrf, monkeypatch):
+    user = _active(client, login, monkeypatch)
+    k = _mint(client, csrf)
+    _post_usage(client, user, k["id"], [{"model": "qwen-flash", "in": 10, "out": 20, "total": 30, "rid": "csv1"}])
+    _post_usage(client, user, k["id"], [{"model": "gpt-x", "in": 1, "out": 1, "total": 2, "rid": "csv2"}])
+    r = client.get("/_ui/usage", params={"format": "csv"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"] and "usage.csv" in r.headers["content-disposition"]
+    lines = [ln for ln in r.text.splitlines() if ln.strip()]
+    assert lines[0].startswith("ts,model,key_prefix,key_id,user_id,route")
+    body = "\n".join(lines[1:])
+    assert "qwen-flash" in body and "gpt-x" in body
+    assert "csv1" in body and "csv2" in body
+    # date filter narrows the export
+    future = (datetime.now(timezone.utc) + timedelta(days=30)).date().isoformat()
+    r2 = client.get("/_ui/usage", params={"format": "csv", "from": future})
+    assert len([ln for ln in r2.text.splitlines() if ln.strip()]) == 1  # header only
