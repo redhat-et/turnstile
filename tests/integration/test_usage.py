@@ -107,13 +107,12 @@ def test_pagination(client, login, csrf, monkeypatch):
     assert d["totals"]["requests"] == 5
 
 
-def test_usage_models(client, login, csrf, monkeypatch):
+def test_used_model_not_configured_appears_in_models(client, login, csrf, monkeypatch):
     user = _active(client, login, monkeypatch)
     k = _mint(client, csrf)
-    _post_usage(client, user, k["id"], [
-        {"model": "qwen-flash", "rid": "m1"}, {"model": "gpt-x", "rid": "m2"}])
-    models = client.get("/_ui/usage/models").json()["models"]
-    assert models == ["gpt-x", "qwen-flash"]
+    _post_usage(client, user, k["id"], [{"model": "legacy-model", "total": 5, "rid": "legacy1"}])
+    models = client.get("/_ui/models").json()["models"]
+    assert "legacy-model" in models
 
 
 def test_usage_page_renders(client, login, monkeypatch):

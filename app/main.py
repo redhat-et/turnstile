@@ -655,15 +655,6 @@ def _usage_rows(user: User, db: Session, from_, to, model, key_id, user_id, buck
     }
 
 
-def _usage_models_rows(user: User, db: Session, user_id: str | None) -> dict:
-    ids = _target_user_ids(user, user_id)
-    q = db.query(Usage.model).filter(Usage.model.isnot(None))
-    if ids is not None:
-        q = q.filter(Usage.user_id.in_(ids))
-    rows = q.distinct().order_by(Usage.model).all()
-    return {"models": [r[0] for r in rows]}
-
-
 @app.get("/_ui/usage", tags=["Usage"])
 def ui_usage_list(
     from_: str | None = Query(default=None, alias="from", description="ISO date or datetime"),
@@ -694,18 +685,6 @@ def api_usage_list(
     db: Session = Depends(get_db),
 ):
     return _usage_rows(user, db, from_, to, model, key_id, user_id, bucket, page, page_size)
-
-
-@app.get("/_ui/usage/models", tags=["Usage"])
-def ui_usage_models(user: User = Depends(active_user), db: Session = Depends(get_db),
-                   user_id: str | None = Query(default=None)):
-    return _usage_models_rows(user, db, user_id)
-
-
-@app.get("/api/v1/usage/models", tags=["Usage"], responses=_responses({"models": ["deepseek-ai/DeepSeek-V4-Flash-0731", "Inferact/Qwen3.8-Flash-Next-NVFP4"]}))
-def api_usage_models(user: User = Depends(_mgmt_key), db: Session = Depends(get_db),
-                   user_id: str | None = Query(default=None)):
-    return _usage_models_rows(user, db, user_id)
 
 
 @app.get("/_ui/models", tags=["Models"])

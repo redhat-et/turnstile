@@ -44,7 +44,6 @@ def test_all_mgmt_endpoints(client, login, csrf, monkeypatch):
     assert client.delete(f"/api/v1/mgmt/keys/{m2['id']}", headers=auth).json()["status"] == "revoked"
 
     assert client.get("/api/v1/usage", headers=auth).json()["totals"]["requests"] >= 0
-    assert "models" in client.get("/api/v1/usage/models", headers=auth).json()
     assert "models" in client.get("/api/v1/models", headers=auth).json()
 
     from app.db import SessionLocal
