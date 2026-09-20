@@ -48,7 +48,7 @@ app = FastAPI(
         {"name": "Model Keys", "description": "Model API keys (ts-) for the gateway"},
         {"name": "Management Keys", "description": "Management keys (tm-) for this API"},
         {"name": "Models", "description": "Models the gateway serves"},
-        {"name": "Users", "description": "Users (approvers)"},
+        {"name": "Users", "description": "User identity (any active user) and user directory (approvers only)"},
         {"name": "Usage", "description": "Token usage queries"},
         {"name": "System", "description": "Operational endpoints"},
         {"name": "internal", "description": "Gateway callbacks — used by the turnstile gateway only"},
