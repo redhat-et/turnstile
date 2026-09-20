@@ -1,4 +1,5 @@
 """Usage query API integration tests (aggregations, filters, buckets, isolation)."""
+import time
 from datetime import datetime, timedelta, timezone
 
 
@@ -22,6 +23,19 @@ def _post_usage(client, user, key_id, events):
     r = client.post("/internal/v1/usage", json={"events": payload},
                    headers={"X-Turnstile-Internal": "test-internal-secret"})
     assert r.json()["accepted"] == len(events)
+
+
+def _mgmt_mint(client, csrf, name="m"):
+    r = client.post("/_ui/mgmt/keys", json={"name": name}, headers={"X-CSRF-Token": csrf()})
+    assert r.status_code == 200, r.text
+    return r.json()["key"]
+
+
+def _api_usage(client, mk, **params):
+    if "from_" in params:
+        params["from"] = params.pop("from_")
+    return client.get("/api/v1/usage", params=params or None, headers={"Authorization": f"Bearer {mk}"})
+
 
 
 def test_totals_and_breakdowns(client, login, csrf, monkeypatch):
@@ -121,3 +135,48 @@ def test_usage_page_renders(client, login, monkeypatch):
     assert r.status_code == 200
     assert "Usage" in r.text
     assert "_ui/usage" in r.text
+
+
+def test_api_usage_raw_rows(client, login, csrf, monkeypatch):
+    user = _active(client, login, monkeypatch)
+    mk = _mgmt_mint(client, csrf)
+    k = _mint(client, csrf)
+    _post_usage(client, user, k["id"], [{"model": "qwen-flash", "in": 10, "out": 20, "total": 30, "rid": "raw1"}])
+    time.sleep(0.01)
+    _post_usage(client, user, k["id"], [{"model": "gpt-x", "in": 1, "out": 1, "total": 2, "rid": "raw2"}])
+    now = datetime.now(timezone.utc)
+    d = _api_usage(client, mk, from_=(now - timedelta(days=1)).isoformat(), to=(now + timedelta(days=1)).isoformat()).json()
+    assert d["total_rows"] == 2
+    assert d["page"] == 1
+    row = d["rows"][0]
+    for field in ("ts", "model", "key_id", "key_prefix", "user_id", "route",
+                 "input_tokens", "output_tokens", "total_tokens", "cache_read_tokens",
+                 "duration_ms", "status", "request_id"):
+        assert field in row
+    assert row["key_id"] == k["id"]
+    assert row["user_id"] == user["id"]
+    assert row["total_tokens"] in (30, 2)
+    # newest first
+    assert d["rows"][0]["request_id"] == "raw2"
+    # a from in the future -> nothing in range
+    future = (now + timedelta(days=30)).isoformat()
+    d2 = _api_usage(client, mk, from_=future).json()
+    assert d2["total_rows"] == 0 and d2["rows"] == []
+    # filtering by model
+    d3 = _api_usage(client, mk, model="qwen-flash").json()
+    assert d3["total_rows"] == 1 and d3["rows"][0]["model"] == "qwen-flash"
+
+
+def test_api_usage_raw_pagination(client, login, csrf, monkeypatch):
+    user = _active(client, login, monkeypatch)
+    mk = _mgmt_mint(client, csrf)
+    k = _mint(client, csrf)
+    _post_usage(client, user, k["id"], [{"total": 1, "rid": f"rp{i}"} for i in range(5)])
+    d = _api_usage(client, mk, page_size=2, page=2).json()
+    assert d["total_rows"] == 5
+    assert len(d["rows"]) == 2
+    d3 = _api_usage(client, mk, page_size=2, page=3).json()
+    assert len(d3["rows"]) == 1
+    # bucket is UI-only and simply ignored on the machine endpoint
+    d4 = _api_usage(client, mk, bucket="daily").json()
+    assert d4["total_rows"] == 5

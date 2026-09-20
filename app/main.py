@@ -583,9 +583,7 @@ def _parse_ts(value: str, start: bool):
     return dt
 
 
-def _usage_rows(user: User, db: Session, from_, to, model, key_id, user_id, bucket, page, page_size) -> dict:
-    if bucket not in ("daily", "hourly", "monthly"):
-        raise HTTPException(422, "bucket must be daily, hourly, or monthly")
+def _usage_conds(user: User, db: Session, from_, to, model, key_id, user_id) -> list:
     ids = _target_user_ids(user, user_id)
     conds = []
     if ids is not None:
@@ -601,6 +599,20 @@ def _usage_rows(user: User, db: Session, from_, to, model, key_id, user_id, buck
         if key is None or (key.user_id != user.id and not user.is_approver):
             raise HTTPException(403, "not your key")
         conds.append(Usage.key_id == key_id)
+    return conds
+
+
+def _usage_key_prefixes(db: Session, ids) -> dict:
+    keyq = db.query(ApiKey)
+    if ids is not None:
+        keyq = keyq.filter(ApiKey.user_id.in_(ids))
+    return {k.id: k.key_prefix for k in keyq.all()}
+
+
+def _usage_rows(user: User, db: Session, from_, to, model, key_id, user_id, bucket, page, page_size) -> dict:
+    if bucket not in ("daily", "hourly", "monthly"):
+        raise HTTPException(422, "bucket must be daily, hourly, or monthly")
+    conds = _usage_conds(user, db, from_, to, model, key_id, user_id)
 
     totals = db.execute(
         select(func.count(Usage.id),
@@ -632,12 +644,9 @@ def _usage_rows(user: User, db: Session, from_, to, model, key_id, user_id, buck
                func.count(Usage.id)).where(*conds).group_by(bucket_sql).order_by(bucket_sql)
     ).all()
 
-    recent_rows = db.query(Usage).filter(*conds).order_by(Usage.ts.desc()) \
+    recent_rows = db.query(Usage).filter(*conds).order_by(Usage.ts.desc(), Usage.id.desc()) \
         .limit(page_size).offset((page - 1) * page_size).all()
-    keyq = db.query(ApiKey)
-    if ids is not None:
-        keyq = keyq.filter(ApiKey.user_id.in_(ids))
-    prefix = {k.id: k.key_prefix for k in keyq.all()}
+    prefix = _usage_key_prefixes(db, _target_user_ids(user, user_id))
 
     return {
         "totals": {"requests": totals[0], "input_tokens": int(totals[1]),
@@ -652,6 +661,25 @@ def _usage_rows(user: User, db: Session, from_, to, model, key_id, user_id, buck
             "total_tokens": r.total_tokens, "duration_ms": r.duration_ms, "status": r.status,
         } for r in recent_rows],
         "bucket": bucket, "page": page,
+    }
+
+
+def _usage_rows_raw(user: User, db: Session, from_, to, model, key_id, user_id, page, page_size) -> dict:
+    conds = _usage_conds(user, db, from_, to, model, key_id, user_id)
+    total_rows = db.query(func.count(Usage.id)).filter(*conds).scalar()
+    rows = db.query(Usage).filter(*conds).order_by(Usage.ts.desc(), Usage.id.desc()) \
+        .limit(page_size).offset((page - 1) * page_size).all()
+    prefix = _usage_key_prefixes(db, _target_user_ids(user, user_id))
+    return {
+        "rows": [{
+            "ts": r.ts, "model": r.model, "key_id": r.key_id, "key_prefix": prefix.get(r.key_id, ""),
+            "user_id": r.user_id, "route": r.route,
+            "input_tokens": r.input_tokens, "output_tokens": r.output_tokens,
+            "total_tokens": r.total_tokens, "cache_read_tokens": r.cache_read_tokens,
+            "duration_ms": r.duration_ms, "status": r.status, "request_id": r.request_id,
+        } for r in rows],
+        "total_rows": total_rows,
+        "page": page,
     }
 
 
@@ -671,20 +699,19 @@ def ui_usage_list(
     return _usage_rows(user, db, from_, to, model, key_id, user_id, bucket, page, page_size)
 
 
-@app.get("/api/v1/usage", tags=["Usage"], responses=_responses({"totals": {"requests": 3, "input_tokens": 16, "output_tokens": 12, "total_tokens": 42, "cache_read_tokens": 3}, "by_model": [{"model": "deepseek-ai/DeepSeek-V4-Flash-0731", "requests": 3, "total_tokens": 42}], "by_key": [{"key_id": "c1a9f0aa-aaaa-4bbb-8ccc-dddddddddddd", "key_prefix": "ts-1A2b3C4d5E6f...", "requests": 3, "total_tokens": 42}], "series": [{"ts": "2026-09-20T00:00:00", "input_tokens": 16, "output_tokens": 12, "requests": 3}], "recent": [{"ts": "2026-09-20T12:00:00+00:00", "model": "deepseek-ai/DeepSeek-V4-Flash-0731", "key_prefix": "ts-1A2b3C4d5E6f...", "input_tokens": 6, "output_tokens": 2, "total_tokens": 8, "duration_ms": 512, "status": "ok"}], "bucket": "daily", "page": 1}))
+@app.get("/api/v1/usage", tags=["Usage"], responses=_responses({"rows": [{"ts": "2026-09-20T12:00:00+00:00", "model": "deepseek-ai/DeepSeek-V4-Flash-0731", "key_id": "c1a9f0aa-aaaa-4bbb-8ccc-dddddddddddd", "key_prefix": "ts-1A2b3C4d5E6f...", "user_id": "4b57c0c0-0000-4aaa-9bbb-cccccccccccc", "route": "chat", "input_tokens": 6, "output_tokens": 2, "total_tokens": 8, "cache_read_tokens": 1, "duration_ms": 512, "status": "ok", "request_id": "req_9f8e7d6c"}], "total_rows": 3, "page": 1}))
 def api_usage_list(
     from_: str | None = Query(default=None, alias="from", description="ISO date or datetime"),
     to: str | None = Query(default=None),
     model: str | None = Query(default=None),
     key_id: str | None = Query(default=None),
     user_id: str | None = Query(default=None),
-    bucket: str = Query(default="daily"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
     user: User = Depends(_mgmt_key),
     db: Session = Depends(get_db),
 ):
-    return _usage_rows(user, db, from_, to, model, key_id, user_id, bucket, page, page_size)
+    return _usage_rows_raw(user, db, from_, to, model, key_id, user_id, page, page_size)
 
 
 @app.get("/_ui/models", tags=["Models"])
