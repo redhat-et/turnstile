@@ -148,17 +148,21 @@ def test_plain_user_has_no_user_filter(ui, page, login):
 
 
 def test_mgmt_keys_mint_and_revoke(ui, page, login):
+    import uuid
+
     login("ui_user")
     page.goto(ui["base"] + "/mgmt-keys", wait_until="load")
-    page.fill("#name", "ui-mgmt")
+    name = "ui-mgmt-" + uuid.uuid4().hex[:6]
+    page.fill("#name", name)
     page.click("#create button[type=submit]")
     page.wait_for_selector("#newkey", state="visible")
     assert page.text_content("#keytext").startswith("tm-")
     key = page.text_content("#keytext").strip()
     assert page.request.get(ui["base"] + "/api/v1/me", headers={"Authorization": f"Bearer {key}"}).status == 200
     page.on("dialog", lambda d: d.accept())
-    page.click("#rows tr:has-text('ui-mgmt') button.danger")
-    page.wait_for_function("document.querySelector('#rows').textContent.includes('revoked')")
+    page.click(f"#rows tr:has-text('{name}') button.danger")
+    page.wait_for_function(
+        f"[...document.querySelectorAll('#rows tr')].some(r => r.textContent.includes('{name}') && r.textContent.includes('revoked'))")
     assert page.request.get(ui["base"] + "/api/v1/me", headers={"Authorization": f"Bearer {key}"}).status == 401
 
 

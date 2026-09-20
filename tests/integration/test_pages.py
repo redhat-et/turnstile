@@ -60,7 +60,8 @@ def test_openapi_docs(client):
             body = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {})
             assert "example" in body, f"missing example for {method.upper()} {path}"
     assert client.get("/docs").status_code == 200
-    assert '<a href="/docs">API Docs</a>' in client.get("/", headers={"Accept": "text/html"}).text
+    assert 'href="/docs"' in client.get("/", headers={"Accept": "text/html"}).text
+    assert 'target="_blank"' in client.get("/", headers={"Accept": "text/html"}).text
 
 
 def test_approvals_denied_for_plain_user(client, login, monkeypatch):

@@ -69,7 +69,7 @@ footer{max-width:1160px;margin:0 auto;padding:24px 20px;color:var(--muted);font-
         <button class="theme-btn" id="theme" type="button" title="Toggle theme" aria-label="Toggle theme">🌙</button>
         <a href="/keys">Model Keys</a> <a href="/usage">Usage</a> <a href="/mgmt-keys">Management Keys</a>
         {% if user and user.is_approver %}<a href="/approvals">Approvals</a>{% endif %}
-        <a href="/docs">API Docs</a>
+        <a href="/docs" target="_blank" rel="noopener">API Docs</a>
         {% if user %}
         <span class="muted">{{ user.username }}</span>
         <form method="post" action="/auth/logout" style="margin:0">

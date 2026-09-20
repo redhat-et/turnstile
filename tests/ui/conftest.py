@@ -23,6 +23,20 @@ os.environ.setdefault("SESSION_SECRET", "dev-only-insecure-secret")
 
 @pytest.fixture(scope="session")
 def ui():
+    import time
+
+    import httpx
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        try:
+            if httpx.get(BASE + "/api/health", timeout=2).status_code == 200:
+                break
+        except Exception:
+            pass
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("app not ready at " + BASE)
+
     from app.db import SessionLocal
     from app.models import User, Usage
 
