@@ -3,6 +3,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .git/
-gateway/praxis/turnstile-filters/target/
 *.log
 .env

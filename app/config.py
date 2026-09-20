@@ -69,8 +69,8 @@ class Config:
     def INTERNAL_SHARED_SECRET(self) -> str:
         return os.environ.get("TURNSTILE_INTERNAL_SECRET", "")
 
-    # Gateway base URL shown in onboarding snippets (the praxis-ai / python proxy
-    # listener that fronts the upstream providers).
+    # Gateway base URL shown in onboarding snippets (the ts_gateway proxy that
+    # fronts the upstream providers).
     @property
     def GATEWAY_URL(self) -> str:
         return os.environ.get("TURNSTILE_GATEWAY_URL", "http://127.0.0.1:8060")

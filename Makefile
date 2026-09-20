@@ -2,12 +2,7 @@ PY := .venv/bin/python
 PIP := .venv/bin/pip
 COMPOSE := .venv/bin/podman-compose
 
-# praxis-ai checkout used to build the gateway (holds the praxis-ai-proxy binary).
-# turnstile-filters is referenced from gateway/praxis/turnstile-filters as an
-# out-of-tree path dependency; the praxis build auto-registers its filters.
-PRAXIS_AI := $(CURDIR)/../.scratch/praxis/ai
-
-.PHONY: setup run test itest unit app-down build-gateway validate-gateway compose-install up up-proxy up-hosted up-praxis down down-clean test-ui
+.PHONY: setup run test itest unit app-down compose-install up up-proxy up-hosted down down-clean test-ui all-test
 
 setup:
 	python3 -m venv .venv
@@ -35,25 +30,10 @@ test-ui:
 	$(PY) -m playwright install chromium
 	$(PY) -m pytest tests/ui
 
-# build the praxis-ai gateway (needs cmake on PATH + openssl-devel on the host)
-build-gateway:
-	PATH=$(PWD)/.venv/bin:$$PATH cargo +1.96.0 build --manifest-path $(PRAXIS_AI)/Cargo.toml -p praxis-ai-proxy
-
-# validate the praxis gateway config (set TURNSTILE_UPSTREAM_KEY when credential_injection is enabled)
-validate-gateway:
-	TURNSTILE_UPSTREAM_KEY=$${TURNSTILE_UPSTREAM_KEY:-x} $(PRAXIS_AI)/target/debug/praxis-ai -t -c gateway/praxis/gateway.yaml
-
-# run the turnstile-filters unit tests (out-of-tree crate; build into the shared scratch target dir)
-test-filters:
-	PATH=$(PWD)/.venv/bin:$$PATH CARGO_TARGET_DIR=$(CURDIR)/../.scratch/praxis/ai/target cargo +1.96.0 test --manifest-path gateway/praxis/turnstile-filters/Cargo.toml
-
-# compose (podman) helpers -- full stack: db + app + one gateway on :8060
+# compose (podman) helpers -- full stack: db + app + ts_gateway on :8060
 compose-install:
 	$(PIP) install podman-compose
 
-# up:       ts_gateway (python) gateway on :8060 -- no Rust build required
-# up-proxy:  alias of `up`
-# up-praxis: praxis-ai gateway (Rust binary; builds it first) -- exclusive
 up:
 	$(COMPOSE) --profile proxy build app
 	$(COMPOSE) --profile proxy up -d
@@ -69,11 +49,6 @@ up-hosted:
 	$(COMPOSE) --profile proxy --profile hosted build app
 	$(COMPOSE) --profile proxy --profile hosted up -d
 	@echo "Hosted: https://$${TURNSTILE_HOST}  (UI+API via Caddy; /v1 -> gateway)"
-
-up-praxis: build-gateway
-	$(COMPOSE) --profile praxis build app
-	$(COMPOSE) --profile praxis up -d
-	@echo "App: http://127.0.0.1:8100  Gateway (praxis): http://127.0.0.1:8060"
 
 # down keeps the db volume; down-clean also removes it
 down:

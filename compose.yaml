@@ -34,27 +34,8 @@ services:
     depends_on:
       - db
 
-  # Production gateway: praxis-ai + the turnstile_filters crate (bind-mounted
-  # binary; see `make build-gateway`). Exclusive with `proxy` (both use :8060).
-  gateway:
-    image: docker.io/library/fedora:42
-    profiles: ["praxis"]
-    command: /bin/sh /usr/local/bin/gateway-entrypoint.sh
-    stop_grace_period: 3s
-    volumes:
-      - ./deploy/praxis-gateway.yaml:/config/praxis-gateway.yaml:ro,Z
-      - ./deploy/gateway-entrypoint.sh:/usr/local/bin/gateway-entrypoint.sh:ro,Z
-      - ../.scratch/praxis/ai/target/debug/praxis-ai:/usr/local/bin/praxis-ai:ro,Z
-    environment:
-      TURNSTILE_INTERNAL_SECRET: ${TURNSTILE_INTERNAL_SECRET:-dev-compose-secret}
-      TURNSTILE_UPSTREAM_KEY: ${TURNSTILE_UPSTREAM_KEY:-}
-    ports:
-      - "127.0.0.1:8060:8060"
-    depends_on:
-      - app
-
-  # Dev gateway: ts_gateway (python, no Rust build required). Exclusive with
-  # `gateway`. Advertises /v1/models per TURNSTILE_UPSTREAMS.
+  # Gateway: ts_gateway (python, no Rust build required). Advertises
+  # /v1/models per TURNSTILE_UPSTREAMS.
   proxy:
     image: turnstile-app
     profiles: ["proxy"]
