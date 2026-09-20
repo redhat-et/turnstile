@@ -201,7 +201,7 @@ def models_page(request: Request, user: User = Depends(active_user), db: Session
 
 
 def _responses(example: dict) -> dict:
-    """OpenAPI response examples for /api/v1 docs."""
+    """OpenAPI response examples for machine-facing (/api/v1 + /internal) docs."""
     return {200: {"content": {"application/json": {"example": example}}}}
 
 
@@ -729,7 +729,7 @@ class InternalUsage(BaseModel):
     events: list[dict]
 
 
-@app.post("/internal/v1/keys/validate", tags=["internal"])
+@app.post("/internal/v1/keys/validate", tags=["internal"], responses=_responses({"valid": True, "key_id": "f371e68e-d710-4807-bdfd-2ade08b0dfb3", "key_name": "ci-bot", "user_id": "4b57c0c0-0000-4aaa-9bbb-cccccccccccc", "user_name": "octocat", "model_scopes": ["deepseek-v4-flash"]}))
 def internal_validate(payload: InternalValidate, request: Request, db: Session = Depends(get_db)):
     _internal_secret(request)
     try:
@@ -755,7 +755,7 @@ def internal_validate(payload: InternalValidate, request: Request, db: Session =
             "user_name": user.username, "model_scopes": key.model_scopes}
 
 
-@app.post("/internal/v1/usage", tags=["internal"])
+@app.post("/internal/v1/usage", tags=["internal"], responses=_responses({"accepted": 3, "skipped": 1}))
 def internal_usage(payload: InternalUsage, request: Request, db: Session = Depends(get_db)):
     _internal_secret(request)
     count = 0

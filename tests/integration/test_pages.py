@@ -47,14 +47,15 @@ def test_openapi_docs(client):
     r = client.get("/openapi.json")
     assert r.status_code == 200
     paths = r.json()["paths"]
-    for want in ("/api/v1/keys", "/api/v1/usage", "/api/v1/models", "/api/v1/mgmt/keys", "/internal/v1/keys/validate"):
+    for want in ("/api/v1/keys", "/api/v1/usage", "/api/v1/models", "/api/v1/mgmt/keys",
+                "/internal/v1/keys/validate", "/internal/v1/usage"):
         assert want in paths, want
     for gone in ("/auth/login", "/auth/callback", "/"):
         assert gone not in paths, gone
     tags = {t["name"]: t for t in r.json().get("tags", [])}
     assert "internal" in tags and "Gateway callbacks" in tags["internal"]["description"]
     for path, ops in r.json()["paths"].items():
-        if not path.startswith("/api/"):
+        if not path.startswith(("/api/", "/internal/")):
             continue
         for method, op in ops.items():
             body = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {})
