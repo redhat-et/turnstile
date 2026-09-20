@@ -194,11 +194,11 @@ def set_session_cookie(response, user: User) -> None:
     )
 
 
-def login_url(request: Request) -> str:
+def login_url() -> str:
     state = secrets.token_hex(12)
     params = {
         "client_id": config.GITHUB_CLIENT_ID,
-        "redirect_uri": str(request.url_for("auth_callback")),
+        "redirect_uri": f"{config.PUBLIC_URL}/auth/callback",
         "scope": "read:user read:org",
         "state": state,
     }

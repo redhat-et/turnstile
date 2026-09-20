@@ -95,7 +95,7 @@ def _internal_secret(request: Request) -> None:
 def auth_login(request: Request):
     if not config.GITHUB_CLIENT_ID:
         raise HTTPException(503, "GITHUB_CLIENT_ID not configured")
-    url, state = login_url(request)
+    url, state = login_url()
     resp = RedirectResponse(url)
     resp.set_cookie("ts_oauth_state", state, httponly=True, samesite="lax", max_age=600)
     return resp

@@ -75,6 +75,13 @@ class Config:
     def GATEWAY_URL(self) -> str:
         return os.environ.get("TURNSTILE_GATEWAY_URL", "http://127.0.0.1:8060")
 
+    # Public base URL of this app, used to build the GitHub OAuth callback.
+    # Set to the hosted FQDN (e.g. https://turnstile.example.com) in production;
+    # keep the callback URL registered in the GitHub app in sync.
+    @property
+    def PUBLIC_URL(self) -> str:
+        return os.environ.get("TURNSTILE_PUBLIC_URL", "http://localhost:8100").rstrip("/")
+
     # Canonical list of models the gateway can serve, as JSON keyed by model:
     #   {"<model>": {"context": 131072}}
     # When empty, the app falls back to models seen in usage.

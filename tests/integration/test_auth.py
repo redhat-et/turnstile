@@ -31,3 +31,18 @@ def test_logout_clears_session(client, login, csrf, monkeypatch):
     assert r.status_code == 303
     assert r.headers["location"] == "/"
     assert client.get("/_ui/me").status_code == 401
+
+
+def test_login_redirect_uri_default(client, monkeypatch):
+    r = client.get("/auth/login", follow_redirects=False)
+    assert r.status_code in (302, 307), r.status_code
+    assert "redirect_uri=http%3A%2F%2Flocalhost%3A8100%2Fauth%2Fcallback" in r.headers["location"]
+
+
+def test_login_redirect_uri_uses_public_url(client, monkeypatch):
+    monkeypatch.setenv("TURNSTILE_PUBLIC_URL", "https://turnstile.example.com")
+    r = client.get("/auth/login", follow_redirects=False)
+    assert r.status_code in (302, 307), r.status_code
+    loc = r.headers["location"]
+    assert "redirect_uri=https%3A%2F%2Fturnstile.example.com%2Fauth%2Fcallback" in loc
+    assert "localhost" not in loc
