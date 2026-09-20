@@ -16,8 +16,8 @@ turnstile/
 - **GitHub OAuth (phase 1)** is authentication only. Authorization is Turnstile's:
   a user is `active` if seeded out of band or approved by an approver.
 - **Access workflow**: unseeded users land on "Request access"; approvers approve/reject.
-- **Out-of-band seeding** (env): `TURNSTILE_SEED_ACTIVE=github:modden`, `TURNSTILE_APPROVERS=github:benny`
-- Operator CLI: `python3 manage.py seed-user github:modden --approver`, `approve/reject/revoke/promote`, `list-users`.
+- **Out-of-band seeding** (env): `TURNSTILE_SEED_ACTIVE=github:mrodden`, `TURNSTILE_APPROVERS=github:benny`
+- Operator CLI: `python3 manage.py seed-user github:mrodden --approver`, `approve/reject/revoke/promote`, `list-users`.
 
 ## API keys
 
@@ -45,6 +45,8 @@ make itest       # integration tests (spins a throwaway Postgres via podman)
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth app (phase 1) |
 | `TURNSTILE_SEED_ACTIVE` / `TURNSTILE_APPROVERS` | bootstrap cohort + approvers (`provider:identifier`) |
 | `TURNSTILE_INTERNAL_SECRET` | shared secret for `/internal/*` |
+| `TURNSTILE_GATEWAY_URL` | gateway base URL shown in onboarding snippets (default `http://127.0.0.1:8060`) |
+| `TURNSTILE_MODELS` | canonical gateway model list (`model1,model2`); keys may be scoped to these |
 
 ## Praxis gateway
 
@@ -61,15 +63,31 @@ TURNSTILE_UPSTREAM_KEY=<provider key> ../.scratch/praxis/ai/target/debug/praxis-
 
 Pipeline: `turnstile_auth` validates the `ts-` key (with model scoping) →
 `credential_injection` swaps in the provider upstream key → `turnstile_usage` +
-`token_count` record usage at end of stream. The dev gateway is `gateway/python_proxy`.
+`token_count` record usage at end of stream. The dev gateway is `gateway/ts_gateway`.
+
+## Compose (podman)
+
+Run the full stack locally with podman + `podman-compose` (into `.venv`):
+
+```sh
+cp .env.example .env   # set TURNSTILE_UPSTREAMS (models -> upstreams), OAuth, etc.
+make compose-install   # pip install podman-compose
+make up              # db + app + ts_gateway (python)  -> App :8100, Gateway :8060
+make up-proxy        # alias of `up`
+make up-praxis      # same stack but the praxis-ai gateway (Rust; builds it first)
+make down           # stop + remove containers (keeps the db volume)
+make down-clean   # also delete the db volume
+make test-ui      # Playwright UI tests (separate suite; needs `make up` first)
+```
 
 ## Roadmap
 
 - **M1 (done):** scaffold, GitHub OAuth, sessions, seeding, request/approve flow,
   key CRUD + UI, internal validate. Integration gate green (real Postgres).
 - **M2 (done):** `/internal/usage` ingest (idempotent), `manage.py mint-key`,
-  `gateway/python_proxy` (dev gateway: auth+cache, upstream injection, streaming,
-  usage posting), `gateway/mock_vllm`, `gateway/praxis` config + filter source.
+  `gateway/ts_gateway` (dev gateway: auth+cache w/ model scoping, per-model
+  upstream routing + key injection, streaming, usage posting), `gateway/mock_vllm`,
+  `gateway/praxis` config + filter source.
   E2E gate green: key -> gateway -> vLLM -> usage.
 - **M3 (done):** versioned paths (`/api/v1/*`, `/internal/v1/*`), usage query API
   (`GET /api/v1/usage`: totals/by_model/by_key/series/recent, filters, buckets,

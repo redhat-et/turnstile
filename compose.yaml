@@ -1,0 +1,73 @@
+name: turnstile
+
+services:
+  db:
+    image: docker.io/library/postgres:16-alpine
+    environment:
+      POSTGRES_USER: turnstile
+      POSTGRES_PASSWORD: turnstile
+      POSTGRES_DB: turnstile
+    ports:
+      - "127.0.0.1:54331:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+  app:
+    build: .
+    image: turnstile-app
+    command: >
+      sh -c 'for i in $(seq 1 30); do python manage.py db-init >/dev/null 2>&1 && break; sleep 2; done;
+             exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8100'
+    environment:
+      DATABASE_URL: postgresql+psycopg://turnstile:turnstile@db:5432/turnstile
+      TURNSTILE_INTERNAL_SECRET: ${TURNSTILE_INTERNAL_SECRET:-dev-compose-secret}
+      TURNSTILE_GATEWAY_URL: ${TURNSTILE_GATEWAY_URL:-http://127.0.0.1:8060}
+      TURNSTILE_MODELS: ${TURNSTILE_MODELS:-}
+      TURNSTILE_SEED_ACTIVE: ${TURNSTILE_SEED_ACTIVE:-}
+      TURNSTILE_APPROVERS: ${TURNSTILE_APPROVERS:-}
+      SESSION_SECRET: ${SESSION_SECRET:-dev-only-insecure-secret}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    ports:
+      - "127.0.0.1:8100:8100"
+    depends_on:
+      - db
+
+  # Production gateway: praxis-ai + the turnstile_filters crate (bind-mounted
+  # binary; see `make build-gateway`). Exclusive with `proxy` (both use :8060).
+  gateway:
+    image: docker.io/library/fedora:42
+    profiles: ["praxis"]
+    command: /bin/sh /usr/local/bin/gateway-entrypoint.sh
+    stop_grace_period: 3s
+    volumes:
+      - ./deploy/praxis-gateway.yaml:/config/praxis-gateway.yaml:ro,Z
+      - ./deploy/gateway-entrypoint.sh:/usr/local/bin/gateway-entrypoint.sh:ro,Z
+      - ../.scratch/praxis/ai/target/debug/praxis-ai:/usr/local/bin/praxis-ai:ro,Z
+    environment:
+      TURNSTILE_INTERNAL_SECRET: ${TURNSTILE_INTERNAL_SECRET:-dev-compose-secret}
+      TURNSTILE_UPSTREAM_KEY: ${TURNSTILE_UPSTREAM_KEY:-}
+    ports:
+      - "127.0.0.1:8060:8060"
+    depends_on:
+      - app
+
+  # Dev gateway: ts_gateway (python, no Rust build required). Exclusive with
+  # `gateway`. Advertises /v1/models per TURNSTILE_UPSTREAMS.
+  proxy:
+    image: turnstile-app
+    profiles: ["proxy"]
+    command: python -m uvicorn gateway.ts_gateway:app --host 0.0.0.0 --port 8060
+    stop_grace_period: 3s
+    environment:
+      TURNSTILE_VALIDATE_URL: http://app:8100/internal/v1/keys/validate
+      TURNSTILE_USAGE_URL: http://app:8100/internal/v1/usage
+      TURNSTILE_INTERNAL_SECRET: ${TURNSTILE_INTERNAL_SECRET:-dev-compose-secret}
+      TURNSTILE_UPSTREAMS: ${TURNSTILE_UPSTREAMS:-{}}
+    ports:
+      - "127.0.0.1:8060:8060"
+    depends_on:
+      - app
+
+volumes:
+  db-data:

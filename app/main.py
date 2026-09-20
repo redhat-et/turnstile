@@ -29,16 +29,47 @@ from .auth import (
     github_identity,
     github_token_exchange,
     login_url,
+    page_active_user,
+    page_approver_user,
     set_session_cookie,
 )
 from .db import Base, engine, get_db
-from .models import ApiKey, Usage, User, audit
+from .models import ApiKey, MgmtKey, Usage, User, audit
 
 log = logging.getLogger("turnstile")
 logging.basicConfig(level=logging.INFO)
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-app = FastAPI(title="Turnstile", version="0.1.0")
+app = FastAPI(
+    title="Turnstile",
+    version="0.1.0",
+    openapi_tags=[
+        {"name": "Access", "description": "Access request and approval workflow"},
+        {"name": "Model Keys", "description": "Model API keys (ts-) for the gateway"},
+        {"name": "Management Keys", "description": "Management keys (tm-) for this API"},
+        {"name": "Models", "description": "Models the gateway serves"},
+        {"name": "Users", "description": "Users (approvers)"},
+        {"name": "Usage", "description": "Token usage queries"},
+        {"name": "System", "description": "Operational endpoints"},
+        {"name": "internal", "description": "Gateway callbacks — used by the turnstile gateway only"},
+    ],
+)
+
+
+_openapi_orig = app.openapi
+
+
+def _openapi():
+    if app.openapi_schema is not None:
+        return app.openapi_schema
+    schema = _openapi_orig()
+    schema["paths"] = {p: v for p, v in schema["paths"].items()
+                      if p.startswith("/api/") or p.startswith("/internal/")}
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = _openapi
 
 Base.metadata.create_all(bind=engine)
 
@@ -90,7 +121,7 @@ async def auth_logout(request: Request, user: User = Depends(current_user)):
     token = request.headers.get("X-CSRF-Token") or (form.get("csrf") or "")
     if not security.verify_csrf(user.id, token):
         raise HTTPException(400, "csrf check failed")
-    resp = JSONResponse({"ok": True})
+    resp = RedirectResponse("/", status_code=303)
     resp.delete_cookie(config.COOKIE)
     return resp
 
@@ -98,36 +129,103 @@ async def auth_logout(request: Request, user: User = Depends(current_user)):
 # --------------------------------------------------------------------------- pages
 
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request):
+def home(request: Request, db: Session = Depends(get_db)):
     token = request.cookies.get(config.COOKIE, "")
     session = security.verify_session(token) if token else None
     user = None
     if session and session.get("uid"):
-        from .db import SessionLocal
-        with SessionLocal() as db:
-            user = db.get(User, session["uid"])
-    return templates.TemplateResponse(request, "home.html", {"user": user, "csrf": security.csrf_token(user.id) if user else ""})
+        user = db.get(User, session["uid"])
+    return templates.TemplateResponse(request, "home.html", {
+        "user": user,
+        "csrf": security.csrf_token(user.id) if user else "",
+        "gateway_url": config.GATEWAY_URL,
+        "models": available_models(db, user) if user else config.MODELS,
+        "model_meta": config.MODEL_META,
+    })
+
+
+@app.exception_handler(HTTPException)
+async def _http_exception_html_for_browsers(request: Request, exc: HTTPException):
+    if exc.status_code == 403 and "text/html" in request.headers.get("accept", ""):
+        user = None
+        token = request.cookies.get(config.COOKIE, "")
+        session = security.verify_session(token) if token else None
+        if session and session.get("uid"):
+            from .db import SessionLocal
+            with SessionLocal() as db:
+                user = db.get(User, session["uid"])
+        return templates.TemplateResponse(
+            request, "no_access.html",
+            {"user": user, "csrf": security.csrf_token(user.id) if user else "", "reason": str(exc.detail)},
+            status_code=403,
+        )
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
 
 
 @app.get("/keys", response_class=HTMLResponse)
-def keys_page(request: Request, user: User = Depends(active_user)):
-    return templates.TemplateResponse(request, "keys.html", {"user": user, "csrf": security.csrf_token(user.id)})
+def keys_page(request: Request, user: User = Depends(page_active_user), db: Session = Depends(get_db)):
+    return templates.TemplateResponse(request, "keys.html", {
+        "user": user,
+        "csrf": security.csrf_token(user.id),
+        "gateway_url": config.GATEWAY_URL,
+        "models": available_models(db, user),
+    })
 
 
 @app.get("/approvals", response_class=HTMLResponse)
-def approvals_page(request: Request, user: User = Depends(approver_user)):
+def approvals_page(request: Request, user: User = Depends(page_approver_user)):
     return templates.TemplateResponse(request, "approvals.html", {"user": user, "csrf": security.csrf_token(user.id)})
 
 
 @app.get("/usage", response_class=HTMLResponse)
-def usage_page(request: Request, user: User = Depends(active_user)):
+def usage_page(request: Request, user: User = Depends(page_active_user)):
     return templates.TemplateResponse(request, "usage.html", {"user": user, "csrf": security.csrf_token(user.id)})
 
 
-# --------------------------------------------------------------------------- api: me / health
+@app.get("/mgmt-keys", response_class=HTMLResponse)
+def mgmt_keys_page(request: Request, user: User = Depends(page_active_user)):
+    return templates.TemplateResponse(request, "mgmt_keys.html", {"user": user, "csrf": security.csrf_token(user.id)})
 
-@app.get("/api/v1/me")
-def api_me(user: User = Depends(current_user)):
+
+@app.get("/models", response_class=HTMLResponse)
+def models_page(request: Request, user: User = Depends(active_user), db: Session = Depends(get_db)):
+    return templates.TemplateResponse(request, "home.html", {
+        "user": user,
+        "csrf": security.csrf_token(user.id),
+        "gateway_url": config.GATEWAY_URL,
+        "models": available_models(db, user),
+    })
+
+
+# --------------------------------------------------------------------------- management-key auth (/api/v1, Bearer tm-)
+
+def _mgmt_key(request: Request, db: Session = Depends(get_db)) -> User:
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        raise HTTPException(401, "missing management key")
+    key = auth[len("Bearer "):].strip()
+    try:
+        key_hash = security.hash_mgmt_key(key)
+    except ValueError:
+        raise HTTPException(401, "invalid management key")
+    mk = db.query(MgmtKey).filter(MgmtKey.key_hash == key_hash).one_or_none()
+    if mk is None or mk.revoked_at is not None:
+        raise HTTPException(401, "invalid management key")
+    user = db.get(User, mk.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(401, "user not active")
+    mk.last_used_at = datetime.now(timezone.utc)
+    db.commit()
+    return user
+
+
+def _mgmt_approver(user: User = Depends(_mgmt_key)) -> User:
+    if not user.is_approver:
+        raise HTTPException(403, "approver role required")
+    return user
+
+
+def _me(user: User) -> dict:
     return {
         "id": user.id,
         "provider": user.provider,
@@ -139,7 +237,17 @@ def api_me(user: User = Depends(current_user)):
     }
 
 
-@app.get("/api/health")
+@app.get("/_ui/me", tags=["Users"])
+def ui_me(user: User = Depends(current_user)):
+    return _me(user)
+
+
+@app.get("/api/v1/me", tags=["Users"])
+def api_me(user: User = Depends(_mgmt_key)):
+    return _me(user)
+
+
+@app.get("/api/health", tags=["System"])
 def api_health():
     ok, msg = config.seed_state()
     return {"status": "ok" if ok else "degraded", "seed": msg, "github_oauth": bool(config.GITHUB_CLIENT_ID)}
@@ -147,9 +255,22 @@ def api_health():
 
 # --------------------------------------------------------------------------- api: access workflow
 
-@app.post("/api/v1/access/request")
-def access_request(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+class AccessDecision(BaseModel):
+    user_id: str
+
+
+@app.post("/_ui/access/request", tags=["Access"])
+def ui_access_request(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
     _require_csrf(request, user)
+    return _access_request(user, db)
+
+
+@app.post("/api/v1/access/request", tags=["Access"])
+def api_access_request(user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
+    return _access_request(user, db)
+
+
+def _access_request(user: User, db: Session) -> dict:
     if user.is_active:
         return {"status": user.status, "role": user.role}
     user.status = "pending"
@@ -160,8 +281,17 @@ def access_request(request: Request, user: User = Depends(current_user), db: Ses
     return {"status": user.status}
 
 
-@app.get("/api/v1/access/requests")
-def access_requests_list(user: User = Depends(approver_user), db: Session = Depends(get_db)):
+@app.get("/_ui/access/requests", tags=["Access"])
+def ui_access_requests(user: User = Depends(approver_user), db: Session = Depends(get_db)):
+    return _access_requests(db)
+
+
+@app.get("/api/v1/access/requests", tags=["Access"])
+def api_access_requests(user: User = Depends(_mgmt_approver), db: Session = Depends(get_db)):
+    return _access_requests(db)
+
+
+def _access_requests(db: Session) -> list[dict]:
     pending = db.query(User).filter(User.status == "pending").order_by(User.requested_at.asc()).all()
     return [
         {"id": u.id, "username": u.username, "provider": u.provider, "requested_at": u.requested_at,
@@ -170,41 +300,47 @@ def access_requests_list(user: User = Depends(approver_user), db: Session = Depe
     ]
 
 
-class AccessDecision(BaseModel):
-    user_id: str
-
-
-@app.post("/api/v1/access/requests/{user_id}/approve")
-def access_approve(user_id: str, request: Request, user: User = Depends(approver_user), db: Session = Depends(get_db)):
+@app.post("/_ui/access/requests/{user_id}/approve", tags=["Access"])
+def ui_access_approve(user_id: str, request: Request, user: User = Depends(approver_user), db: Session = Depends(get_db)):
     _require_csrf(request, user)
+    return _access_decide(db, user, user_id, "active")
+
+
+@app.post("/api/v1/access/requests/{user_id}/approve", tags=["Access"])
+def api_access_approve(user_id: str, user: User = Depends(_mgmt_approver), db: Session = Depends(get_db)):
+    return _access_decide(db, user, user_id, "active")
+
+
+@app.post("/_ui/access/requests/{user_id}/reject", tags=["Access"])
+def ui_access_reject(user_id: str, request: Request, user: User = Depends(approver_user), db: Session = Depends(get_db)):
+    _require_csrf(request, user)
+    return _access_decide(db, user, user_id, "rejected")
+
+
+@app.post("/api/v1/access/requests/{user_id}/reject", tags=["Access"])
+def api_access_reject(user_id: str, user: User = Depends(_mgmt_approver), db: Session = Depends(get_db)):
+    return _access_decide(db, user, user_id, "rejected")
+
+
+def _access_decide(db: Session, user: User, user_id: str, status: str) -> dict:
     target = db.get(User, user_id)
     if target is None:
         raise HTTPException(404, "no such user")
-    target.status = "active"
-    target.approved_by = user.id
-    target.approved_at = datetime.now(timezone.utc)
-    audit(db, "access_approved", actor=user.id, target=target.id)
+    target.status = status
+    if status == "active":
+        target.approved_by = user.id
+        target.approved_at = datetime.now(timezone.utc)
+    audit(db, "access_approved" if status == "active" else "access_rejected", actor=user.id, target=target.id)
     db.commit()
     return {"id": target.id, "status": target.status}
 
 
-@app.post("/api/v1/access/requests/{user_id}/reject")
-def access_reject(user_id: str, request: Request, user: User = Depends(approver_user), db: Session = Depends(get_db)):
-    _require_csrf(request, user)
-    target = db.get(User, user_id)
-    if target is None:
-        raise HTTPException(404, "no such user")
-    target.status = "rejected"
-    audit(db, "access_rejected", actor=user.id, target=target.id)
-    db.commit()
-    return {"id": target.id, "status": target.status}
-
-
-# --------------------------------------------------------------------------- api: keys
+# --------------------------------------------------------------------------- api: model keys
 
 class KeyCreate(BaseModel):
     name: str
     expires_in: str | None = None  # e.g. "30d", "12h"; empty/null = no expiry
+    model_scopes: list[str] | None = None  # restrict to these models; empty/null = all models
 
 
 def _parse_expiry(expires_in: str | None) -> datetime | None:
@@ -225,20 +361,42 @@ def _parse_expiry(expires_in: str | None) -> datetime | None:
     raise HTTPException(422, "expires_in unit must be d, h, or m")
 
 
-@app.post("/api/v1/keys")
-def key_create(payload: KeyCreate, request: Request, user: User = Depends(active_user), db: Session = Depends(get_db)):
+def available_models(db: Session, user: User) -> list[str]:
+    """Models the gateway can serve: configured list, merged with models seen in usage."""
+    configured = list(config.MODELS)
+    used = [r[0] for r in db.query(Usage.model).filter(Usage.user_id == user.id, Usage.model.isnot(None)).distinct()]
+    return sorted({m for m in configured + used if m})
+
+
+@app.post("/_ui/keys", tags=["Model Keys"])
+def ui_key_create(payload: KeyCreate, request: Request, user: User = Depends(active_user), db: Session = Depends(get_db)):
     _require_csrf(request, user)
+    return _key_create(payload, user, db)
+
+
+@app.post("/api/v1/keys", tags=["Model Keys"])
+def api_key_create(payload: KeyCreate, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
+    return _key_create(payload, user, db)
+
+
+def _key_create(payload: KeyCreate, user: User, db: Session) -> dict:
     name = payload.name.strip()
     if not name or len(name) > 64:
         raise HTTPException(422, "name must be 1-64 chars")
+    scopes = [m.strip() for m in (payload.model_scopes or []) if m.strip()] or None
+    if scopes and config.MODELS:
+        unknown = [m for m in scopes if m not in config.MODELS]
+        if unknown:
+            raise HTTPException(422, f"not an available model: {unknown[0]}")
     plaintext, key_hash, prefix = security.generate_key()
     expires_at = _parse_expiry(payload.expires_in)
-    key = ApiKey(user_id=user.id, name=name, key_hash=key_hash, key_prefix=prefix, expires_at=expires_at)
+    key = ApiKey(user_id=user.id, name=name, key_hash=key_hash, key_prefix=prefix,
+                expires_at=expires_at, model_scopes=scopes)
     db.add(key)
-    audit(db, "key_created", actor=user.id, target=user.id, detail={"prefix": prefix})
+    audit(db, "key_created", actor=user.id, target=user.id, detail={"prefix": prefix, "model_scopes": scopes})
     db.commit()
     return {"id": key.id, "key": plaintext, "key_prefix": prefix, "name": name,
-            "expires_at": expires_at, "note": "copy it now; shown only once"}
+            "expires_at": expires_at, "model_scopes": scopes, "note": "copy it now; shown only once"}
 
 
 def _owned_key(db: Session, user: User, key_id: str) -> ApiKey:
@@ -248,9 +406,120 @@ def _owned_key(db: Session, user: User, key_id: str) -> ApiKey:
     return key
 
 
-@app.get("/api/v1/keys")
-def key_list(user: User = Depends(active_user), db: Session = Depends(get_db)):
-    keys = db.query(ApiKey).filter(ApiKey.user_id == user.id).order_by(ApiKey.created_at.desc()).all()
+def _target_user_ids(user: User, user_id: str | None) -> list[str] | None:
+    """Resolve a keys/usage `user_id` filter to user ids.
+    me/absent -> self; `all` -> everyone (approver); an id -> that user
+    (approver if not own). Returns None to mean "no user restriction".
+    """
+    if user_id in (None, "", "me"):
+        return [user.id]
+    if not user.is_approver:
+        raise HTTPException(403, "approver role required")
+    if user_id == "all":
+        return None
+    return [user_id]
+
+
+def _user_list_rows(db: Session) -> list[dict]:
+    users = db.query(User).filter(User.status == "active").order_by(User.username).all()
+    return [{"id": u.id, "username": u.username} for u in users]
+
+
+@app.get("/_ui/users", tags=["Users"])
+def ui_user_list(user: User = Depends(active_user), db: Session = Depends(get_db)):
+    if not user.is_approver:
+        raise HTTPException(403, "approver role required")
+    return _user_list_rows(db)
+
+
+@app.get("/api/v1/users", tags=["Users"])
+def api_user_list(user: User = Depends(_mgmt_approver), db: Session = Depends(get_db)):
+    return _user_list_rows(db)
+
+
+def _mgmt_keys_rows(user: User, db: Session) -> list[dict]:
+    keys = db.query(MgmtKey).filter(MgmtKey.user_id == user.id).order_by(MgmtKey.created_at.desc()).all()
+    return [{"id": k.id, "name": k.name, "key_prefix": k.key_prefix, "status": k.effective_status,
+             "created_at": k.created_at, "last_used_at": k.last_used_at} for k in keys]
+
+
+@app.get("/_ui/mgmt/keys", tags=["Management Keys"])
+def ui_mgmt_key_list(user: User = Depends(active_user), db: Session = Depends(get_db)):
+    return _mgmt_keys_rows(user, db)
+
+
+@app.get("/api/v1/mgmt/keys", tags=["Management Keys"])
+def api_mgmt_key_list(user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
+    return _mgmt_keys_rows(user, db)
+
+
+class MgmtKeyCreate(BaseModel):
+    name: str
+
+
+@app.post("/_ui/mgmt/keys", tags=["Management Keys"])
+def ui_mgmt_key_create(payload: MgmtKeyCreate, request: Request, user: User = Depends(active_user), db: Session = Depends(get_db)):
+    _require_csrf(request, user)
+    return _mgmt_key_create(payload, user, db)
+
+
+@app.post("/api/v1/mgmt/keys", tags=["Management Keys"])
+def api_mgmt_key_create(payload: MgmtKeyCreate, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
+    return _mgmt_key_create(payload, user, db)
+
+
+def _mgmt_key_create(payload: MgmtKeyCreate, user: User, db: Session) -> dict:
+    name = payload.name.strip()
+    if not name or len(name) > 64:
+        raise HTTPException(422, "name must be 1-64 chars")
+    plaintext, key_hash, prefix = security.generate_mgmt_key()
+    mk = MgmtKey(user_id=user.id, name=name, key_hash=key_hash, key_prefix=prefix)
+    db.add(mk)
+    audit(db, "mgmt_key_created", actor=user.id, target=user.id, detail={"prefix": prefix})
+    db.commit()
+    return {"id": mk.id, "key": plaintext, "key_prefix": prefix, "name": name, "note": "copy it now; shown only once"}
+
+
+@app.delete("/_ui/mgmt/keys/{key_id}", tags=["Management Keys"])
+def ui_mgmt_key_revoke(key_id: str, request: Request, user: User = Depends(active_user), db: Session = Depends(get_db)):
+    _require_csrf(request, user)
+    return _mgmt_key_revoke(db, user, key_id)
+
+
+@app.delete("/api/v1/mgmt/keys/{key_id}", tags=["Management Keys"])
+def api_mgmt_key_revoke(key_id: str, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
+    return _mgmt_key_revoke(db, user, key_id)
+
+
+def _mgmt_key_revoke(db: Session, user: User, key_id: str) -> dict:
+    mk = db.query(MgmtKey).filter(MgmtKey.id == key_id, MgmtKey.user_id == user.id).one_or_none()
+    if mk is None:
+        raise HTTPException(404, "no such key")
+    if mk.revoked_at is None:
+        mk.revoked_at = datetime.now(timezone.utc)
+        audit(db, "mgmt_key_revoked", actor=user.id, target=user.id, detail={"key_id": mk.id})
+        db.commit()
+    return {"id": mk.id, "status": mk.effective_status}
+
+
+@app.get("/_ui/keys", tags=["Model Keys"])
+def ui_key_list(user: User = Depends(active_user), db: Session = Depends(get_db),
+               user_id: str | None = Query(default=None)):
+    return _key_list(user, db, user_id)
+
+
+@app.get("/api/v1/keys", tags=["Model Keys"])
+def api_key_list(user: User = Depends(_mgmt_key), db: Session = Depends(get_db),
+               user_id: str | None = Query(default=None)):
+    return _key_list(user, db, user_id)
+
+
+def _key_list(user: User, db: Session, user_id: str | None) -> list[dict]:
+    ids = _target_user_ids(user, user_id)
+    q = db.query(ApiKey)
+    if ids is not None:
+        q = q.filter(ApiKey.user_id.in_(ids))
+    keys = q.order_by(ApiKey.created_at.desc()).all()
     return [
         {"id": k.id, "name": k.name, "key_prefix": k.key_prefix, "status": k.effective_status,
          "created_at": k.created_at, "expires_at": k.expires_at, "revoked_at": k.revoked_at,
@@ -259,17 +528,35 @@ def key_list(user: User = Depends(active_user), db: Session = Depends(get_db)):
     ]
 
 
-@app.get("/api/v1/keys/{key_id}")
-def key_detail(key_id: str, user: User = Depends(active_user), db: Session = Depends(get_db)):
+@app.get("/_ui/keys/{key_id}", tags=["Model Keys"])
+def ui_key_detail(key_id: str, user: User = Depends(active_user), db: Session = Depends(get_db)):
     key = _owned_key(db, user, key_id)
     return {"id": key.id, "name": key.name, "key_prefix": key.key_prefix, "status": key.effective_status,
             "created_at": key.created_at, "expires_at": key.expires_at, "revoked_at": key.revoked_at,
             "last_used_at": key.last_used_at, "model_scopes": key.model_scopes}
 
 
-@app.delete("/api/v1/keys/{key_id}")
-def key_revoke(key_id: str, request: Request, user: User = Depends(active_user), db: Session = Depends(get_db)):
+@app.get("/api/v1/keys/{key_id}", tags=["Model Keys"])
+def api_key_detail(key_id: str, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
+    key = _owned_key(db, user, key_id)
+    return {"id": key.id, "name": key.name, "key_prefix": key.key_prefix, "status": key.effective_status,
+            "created_at": key.created_at, "expires_at": key.expires_at, "revoked_at": key.revoked_at,
+            "last_used_at": key.last_used_at, "model_scopes": key.model_scopes}
+
+
+@app.delete("/_ui/keys/{key_id}", tags=["Model Keys"])
+def ui_key_revoke(key_id: str, request: Request, user: User = Depends(active_user), db: Session = Depends(get_db)):
     _require_csrf(request, user)
+    key = _owned_key(db, user, key_id)
+    if key.revoked_at is None:
+        key.revoked_at = datetime.now(timezone.utc)
+        audit(db, "key_revoked", actor=user.id, target=user.id, detail={"key_id": key.id})
+        db.commit()
+    return {"id": key.id, "status": key.effective_status}
+
+
+@app.delete("/api/v1/keys/{key_id}", tags=["Model Keys"])
+def api_key_revoke(key_id: str, user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
     key = _owned_key(db, user, key_id)
     if key.revoked_at is None:
         key.revoked_at = datetime.now(timezone.utc)
@@ -280,22 +567,23 @@ def key_revoke(key_id: str, request: Request, user: User = Depends(active_user),
 
 # --------------------------------------------------------------------------- api: usage (filled in M3)
 
-@app.get("/api/v1/usage")
-def usage_list(
-    request: Request,
-    from_: str | None = Query(default=None, alias="from", description="ISO date or datetime"),
-    to: str | None = Query(default=None),
-    model: str | None = Query(default=None),
-    key_id: str | None = Query(default=None),
-    bucket: str = Query(default="daily"),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=25, ge=1, le=100),
-    user: User = Depends(active_user),
-    db: Session = Depends(get_db),
-):
+def _parse_ts(value: str, start: bool):
+    try:
+        dt = datetime.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(422, f"bad timestamp: {value!r}")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _usage_rows(user: User, db: Session, from_, to, model, key_id, user_id, bucket, page, page_size) -> dict:
     if bucket not in ("daily", "hourly", "monthly"):
         raise HTTPException(422, "bucket must be daily, hourly, or monthly")
-    conds = [Usage.user_id == user.id]
+    ids = _target_user_ids(user, user_id)
+    conds = []
+    if ids is not None:
+        conds.append(Usage.user_id.in_(ids))
     if from_:
         conds.append(Usage.ts >= _parse_ts(from_, start=True))
     if to:
@@ -303,7 +591,8 @@ def usage_list(
     if model:
         conds.append(Usage.model == model)
     if key_id:
-        if db.query(ApiKey).filter(ApiKey.id == key_id, ApiKey.user_id == user.id).one_or_none() is None:
+        key = db.query(ApiKey).filter(ApiKey.id == key_id).one_or_none()
+        if key is None or (key.user_id != user.id and not user.is_approver):
             raise HTTPException(403, "not your key")
         conds.append(Usage.key_id == key_id)
 
@@ -339,7 +628,10 @@ def usage_list(
 
     recent_rows = db.query(Usage).filter(*conds).order_by(Usage.ts.desc()) \
         .limit(page_size).offset((page - 1) * page_size).all()
-    prefix = {k.id: k.key_prefix for k in db.query(ApiKey).filter(ApiKey.user_id == user.id).all()}
+    keyq = db.query(ApiKey)
+    if ids is not None:
+        keyq = keyq.filter(ApiKey.user_id.in_(ids))
+    prefix = {k.id: k.key_prefix for k in keyq.all()}
 
     return {
         "totals": {"requests": totals[0], "input_tokens": int(totals[1]),
@@ -357,22 +649,67 @@ def usage_list(
     }
 
 
-@app.get("/api/v1/usage/models")
-def usage_models(user: User = Depends(active_user), db: Session = Depends(get_db)):
-    rows = db.query(Usage.model).filter(Usage.user_id == user.id, Usage.model.isnot(None)) \
-        .distinct().order_by(Usage.model).all()
+def _usage_models_rows(user: User, db: Session, user_id: str | None) -> dict:
+    ids = _target_user_ids(user, user_id)
+    q = db.query(Usage.model).filter(Usage.model.isnot(None))
+    if ids is not None:
+        q = q.filter(Usage.user_id.in_(ids))
+    rows = q.distinct().order_by(Usage.model).all()
     return {"models": [r[0] for r in rows]}
 
 
-def _parse_ts(value: str, start: bool):
-    try:
-        dt = datetime.fromisoformat(value)
-    except ValueError:
-        raise HTTPException(422, f"bad timestamp: {value!r}")
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
+@app.get("/_ui/usage", tags=["Usage"])
+def ui_usage_list(
+    from_: str | None = Query(default=None, alias="from", description="ISO date or datetime"),
+    to: str | None = Query(default=None),
+    model: str | None = Query(default=None),
+    key_id: str | None = Query(default=None),
+    user_id: str | None = Query(default=None),
+    bucket: str = Query(default="daily"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    user: User = Depends(active_user),
+    db: Session = Depends(get_db),
+):
+    return _usage_rows(user, db, from_, to, model, key_id, user_id, bucket, page, page_size)
 
+
+@app.get("/api/v1/usage", tags=["Usage"])
+def api_usage_list(
+    from_: str | None = Query(default=None, alias="from", description="ISO date or datetime"),
+    to: str | None = Query(default=None),
+    model: str | None = Query(default=None),
+    key_id: str | None = Query(default=None),
+    user_id: str | None = Query(default=None),
+    bucket: str = Query(default="daily"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    user: User = Depends(_mgmt_key),
+    db: Session = Depends(get_db),
+):
+    return _usage_rows(user, db, from_, to, model, key_id, user_id, bucket, page, page_size)
+
+
+@app.get("/_ui/usage/models", tags=["Usage"])
+def ui_usage_models(user: User = Depends(active_user), db: Session = Depends(get_db),
+                   user_id: str | None = Query(default=None)):
+    return _usage_models_rows(user, db, user_id)
+
+
+@app.get("/api/v1/usage/models", tags=["Usage"])
+def api_usage_models(user: User = Depends(_mgmt_key), db: Session = Depends(get_db),
+                   user_id: str | None = Query(default=None)):
+    return _usage_models_rows(user, db, user_id)
+
+
+@app.get("/_ui/models", tags=["Models"])
+def ui_models_list(user: User = Depends(active_user), db: Session = Depends(get_db)):
+    return {"models": available_models(db, user)}
+
+
+@app.get("/api/v1/models", tags=["Models"])
+def api_models_list(user: User = Depends(_mgmt_key), db: Session = Depends(get_db)):
+    return {"models": available_models(db, user)}
 
 # --------------------------------------------------------------------------- internal (gateway -> app)
 
@@ -385,7 +722,7 @@ class InternalUsage(BaseModel):
     events: list[dict]
 
 
-@app.post("/internal/v1/keys/validate")
+@app.post("/internal/v1/keys/validate", tags=["internal"])
 def internal_validate(payload: InternalValidate, request: Request, db: Session = Depends(get_db)):
     _internal_secret(request)
     try:
@@ -411,7 +748,7 @@ def internal_validate(payload: InternalValidate, request: Request, db: Session =
             "user_name": user.username, "model_scopes": key.model_scopes}
 
 
-@app.post("/internal/v1/usage")
+@app.post("/internal/v1/usage", tags=["internal"])
 def internal_usage(payload: InternalUsage, request: Request, db: Session = Depends(get_db)):
     _internal_secret(request)
     count = 0

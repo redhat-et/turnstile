@@ -1,23 +1,22 @@
-"""Turnstile gateway proxy (dev/self-hosted stand-in for the praxis gateway).
+"""Turnstile gateway (ts_gateway).
 
-A small OpenAI-compatible gateway that mirrors what the praxis `turnstile_auth` +
-`turnstile_usage` filters do:
-  - validate `Authorization: Bearer ts-...` against the app's /internal/keys/validate
-    (short-TTL cache)
-  - inject the upstream vLLM key (client key never reaches upstream)
-  - relay /v1/chat/completions (non-streaming + SSE) and /v1/models
-  - post token usage to the app's /internal/usage
+A small OpenAI-compatible gateway that:
+  - validates `Authorization: Bearer ts-...` against the app's
+    /internal/v1/keys/validate (with the requested model, short-TTL cache)
+  - routes each advertised model to its own upstream (TURNSTILE_UPSTREAMS)
+  - injects the upstream key (client key never reaches upstream)
+  - relays /v1/chat/completions (non-streaming + SSE)
+  - builds /v1/models by merging each upstream's /v1/models (cached)
 
 Env:
-  TURNSTILE_VALIDATE_URL    http://app:PORT/internal/keys/validate
-  TURNSTILE_USAGE_URL       http://app:PORT/internal/usage
+  TURNSTILE_VALIDATE_URL   http://app:8100/internal/v1/keys/validate
+  TURNSTILE_USAGE_URL      http://app:8100/internal/v1/usage
   TURNSTILE_INTERNAL_SECRET shared secret for /internal/*
-  TURNSTILE_UPSTREAM_URL   http://vllm:8000/v1
-  TURNSTILE_UPSTREAM_KEY   bearer key the gateway uses upstream
-  TURNSTILE_CACHE_TTL       validate cache TTL seconds (default 60)
-  MODEL_MAP                 json {client_model: upstream_model} (optional)
+  TURNSTILE_UPSTREAMS     JSON {client_model: {url, key}} (the only upstream config)
+  TURNSTILE_CACHE_TTL      validate cache TTL seconds (default 60)
+  TURNSTILE_MODELS_TTL      /v1/models merge cache TTL seconds (default 60)
 
-Run: uvicorn proxy:app --port 8060
+Run: uvicorn gateway.ts_gateway:app --port 8060
 """
 from __future__ import annotations
 
@@ -32,51 +31,76 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-log = logging.getLogger("turnstile-proxy")
+log = logging.getLogger("ts_gateway")
 logging.basicConfig(level=logging.INFO)
 
 VALIDATE_URL = os.environ.get("TURNSTILE_VALIDATE_URL", "http://127.0.0.1:8100/internal/v1/keys/validate")
 USAGE_URL = os.environ.get("TURNSTILE_USAGE_URL", "http://127.0.0.1:8100/internal/v1/usage")
 INTERNAL_SECRET = os.environ.get("TURNSTILE_INTERNAL_SECRET", "")
-UPSTREAM_URL = os.environ.get("TURNSTILE_UPSTREAM_URL", "http://127.0.0.1:8050/v1").rstrip("/")
-UPSTREAM_KEY = os.environ.get("TURNSTILE_UPSTREAM_KEY", "")
 CACHE_TTL = int(os.environ.get("TURNSTILE_CACHE_TTL", "60"))
+MODELS_TTL = int(os.environ.get("TURNSTILE_MODELS_TTL", "60"))
 
-_model_map = json.loads(os.environ.get("MODEL_MAP", "{}"))
+_upstreams: dict[str, dict[str, str]] = json.loads(os.environ.get("TURNSTILE_UPSTREAMS", "{}"))
 
-app = FastAPI(title="turnstile-gateway-proxy")
+app = FastAPI(title="turnstile-gateway", docs_url=None, redoc_url=None, openapi_url=None)
 
 _cache: dict[str, tuple[float, dict]] = {}
+_models_cache: dict[str, tuple[float, list[dict]]] = {}
 
 
-def _map_model(client_model: str) -> str:
-    return _model_map.get(client_model, client_model)
-
-
-def _call_validate(key: str) -> dict:
+def _call_validate(key: str, model: str | None) -> dict:
     if not INTERNAL_SECRET:
         return {"valid": False, "reason": "internal secret not configured"}
     with httpx.Client(timeout=10) as client:
-        resp = client.post(VALIDATE_URL, json={"key": key},
+        resp = client.post(VALIDATE_URL, json={"key": key, "model": model},
                          headers={"X-Turnstile-Internal": INTERNAL_SECRET})
         return resp.json()
 
 
-def _valid_auth(request: Request) -> dict:
+def _valid_auth(request: Request, model: str | None) -> dict:
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
         raise HTTPException(401, "missing API key")
     key = auth[len("Bearer "):].strip()
-    h = hashlib.sha256(key.encode()).hexdigest()
+    h = hashlib.sha256(f"{key}\x00{model or ''}".encode()).hexdigest()
     now = time.time()
     hit = _cache.get(h)
     if hit and hit[0] > now:
         return hit[1]
-    result = _call_validate(key)
+    result = _call_validate(key, model)
     if not result.get("valid"):
         raise HTTPException(401, result.get("reason", "invalid key"))
     _cache[h] = (now + CACHE_TTL, result)
     return result
+
+
+def _upstream_models(up: dict) -> list[dict] | None:
+    """Fetch one upstream's /v1/models data list; None on any failure."""
+    try:
+        with httpx.Client(timeout=10) as client:
+            resp = client.get(f"{up['url']}/models", headers={"Authorization": f"Bearer {up['key']}"})
+            if resp.status_code >= 400:
+                return None
+            return (resp.json().get("data") or []) or None
+    except Exception as exc:  # noqa: BLE001
+        log.warning("upstream /v1/models failed (%s): %s", up["url"], exc)
+        return None
+
+
+def _advertised_models() -> list[dict]:
+    now = time.time()
+    hit = _models_cache.get("all")
+    if hit and hit[0] > now:
+        return hit[1]
+    data = []
+    for client_model, up in _upstreams.items():
+        upstream = _upstream_models(up)
+        entry = {"id": client_model, "object": "model", "owned_by": "turnstile"}
+        if upstream:
+            entry = {**upstream[0], "id": client_model}
+        data.append(entry)
+    _models_cache["all"] = (now + MODELS_TTL, data)
+    return data
 
 
 def _post_usage(auth: dict, model: str, req_id: str, usage: dict, duration_ms: int, status: str) -> None:
@@ -98,24 +122,27 @@ def _post_usage(auth: dict, model: str, req_id: str, usage: dict, duration_ms: i
         log.warning("usage post failed: %s", exc)
 
 
+def _not_found(model: str) -> JSONResponse:
+    return JSONResponse({"error": {"message": f"model not found: {model}", "type": "invalid_request_error"}},
+                      status_code=400)
+
+
 @app.get("/v1/models")
 def models(request: Request):
-    auth = _valid_auth(request)
-    with httpx.Client(timeout=10) as client:
-        resp = client.get(f"{UPSTREAM_URL}/models", headers={"Authorization": f"Bearer {UPSTREAM_KEY}"})
-        return JSONResponse(resp.json(), status_code=resp.status_code)
+    _valid_auth(request, None)
+    return JSONResponse({"object": "list", "data": _advertised_models()})
 
 
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
-    auth = _valid_auth(request)
     body = await request.json()
     client_model = body.get("model", "")
-    upstream_model = _map_model(client_model)
+    up = _upstreams.get(client_model)
+    if up is None:
+        return _not_found(client_model)
+    auth = _valid_auth(request, client_model)
     req_id = f"req_{uuid.uuid4().hex[:12]}"
-    headers = {"Authorization": f"Bearer {UPSTREAM_KEY}", "Content-Type": "application/json"}
-    if upstream_model != client_model:
-        body = {**body, "model": upstream_model}
+    headers = {"Authorization": f"Bearer {up['key']}", "Content-Type": "application/json"}
     t0 = time.time()
     is_stream = bool(body.get("stream"))
 
@@ -124,7 +151,7 @@ async def chat(request: Request):
             usage: dict = {}
             try:
                 async with httpx.AsyncClient(timeout=60) as client:
-                    async with client.stream("POST", f"{UPSTREAM_URL}/chat/completions",
+                    async with client.stream("POST", f"{up['url']}/chat/completions",
                                          json=body, headers=headers) as resp:
                         if resp.status_code >= 400:
                             chunk = await resp.aread()
@@ -148,7 +175,7 @@ async def chat(request: Request):
         return StreamingResponse(proxy_stream(), media_type="text/event-stream")
 
     with httpx.Client(timeout=120) as client:
-        resp = client.post(f"{UPSTREAM_URL}/chat/completions", json=body, headers=headers)
+        resp = client.post(f"{up['url']}/chat/completions", json=body, headers=headers)
         payload = resp.json()
     if resp.status_code >= 400:
         return JSONResponse(payload, status_code=resp.status_code)

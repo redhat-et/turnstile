@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Turnstile — management keys{% endblock %}
+{% block content %}
+<h1>Management Keys</h1>
+<p class="muted">Management keys (<code>tm-</code>) authenticate to the <a href="/docs">management API</a> (<code>/api/v1</code>)
+from scripts and CI. A management key acts as you. The full key is shown <strong>only once</strong>, at creation.</p>
+
+<div class="card create">
+  <h2>Create a management key</h2>
+  <form id="create">
+    <div class="row">
+      <label for="name">Name</label>
+      <input type="text" id="name" name="name" placeholder="ci-bot" required>
+    </div>
+    <div class="actions">
+      <button type="submit">Create management key</button>
+    </div>
+  </form>
+  <div id="flash" class="flash"></div>
+  <div id="newkey" style="display:none">
+    <p class="hint">Copy this now — it will not be shown again:</p>
+    <div class="keyrow">
+      <div class="keybox" id="keytext"></div>
+      <button type="button" id="copy">Copy</button>
+    </div>
+  </div>
+</div>
+
+<table>
+  <thead><tr><th>Name</th><th>Key</th><th>Status</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+  <tbody id="rows"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+</table>
+
+<style>
+#create .row{display:flex;align-items:center;gap:12px;margin:8px 0}
+#create .row>label{width:200px;font-size:14px;color:var(--muted);flex-shrink:0}
+#create input[type=text]{padding:9px 10px;border:1px solid var(--line);border-radius:8px;font-size:14px;width:260px;color:var(--ink);background:var(--surface)}
+#create .actions{display:flex;justify-content:flex-end;margin-top:16px}
+.keyrow{display:flex;gap:10px;align-items:stretch}
+.keyrow .keybox{flex:1}
+</style>
+
+<script>
+const CSRF = "{{ csrf }}";
+function fmt(t){ return t ? new Date(t).toISOString().slice(0,10) : "—"; }
+async function load(){
+  const r = await fetch("/_ui/mgmt/keys");
+  const keys = await r.json();
+  const rows = document.getElementById("rows");
+  if (!keys.length){ rows.innerHTML = '<tr><td colspan="6" class="muted">No management keys yet.</td></tr>'; return; }
+  rows.innerHTML = keys.map(k => `<tr>
+    <td>${k.name}</td><td class="mono">${k.key_prefix}</td>
+    <td><span class="badge ${k.status}">${k.status}</span></td>
+    <td>${fmt(k.created_at)}</td><td>${fmt(k.last_used_at)}</td>
+    <td>${k.status === "active" ? `<button class="danger" onclick="revoke('${k.id}')">Revoke</button>` : ""}</td>
+  </tr>`).join("");
+}
+async function revoke(id){
+  if (!confirm("Revoke this management key? It will stop working immediately.")) return;
+  await fetch("/_ui/mgmt/keys/" + id, {method:"DELETE", headers:{"X-CSRF-Token":CSRF}});
+  load();
+}
+document.getElementById("copy").addEventListener("click", () => {
+  const key = document.getElementById("keytext").textContent;
+  const btn = document.getElementById("copy");
+  const done = () => { btn.textContent = "Copied ✓"; setTimeout(() => { btn.textContent = "Copy"; }, 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(key).then(done).catch(() => fallbackCopy(key, done));
+  } else {
+    fallbackCopy(key, done);
+  }
+});
+function fallbackCopy(text, done){
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) {}
+  ta.remove();
+}
+document.getElementById("create").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = document.getElementById("flash");
+  const r = await fetch("/_ui/mgmt/keys", {method:"POST",
+    headers:{"Content-Type":"application/json","X-CSRF-Token":CSRF},
+    body: JSON.stringify({name: document.getElementById("name").value})});
+  const j = await r.json();
+  if (!r.ok){ f.textContent = "Error: " + (j.detail || r.status); f.className = "flash show bad"; return; }
+  document.getElementById("keytext").textContent = j.key;
+  document.getElementById("newkey").style.display = "block";
+  document.getElementById("name").value = "";
+  load();
+});
+load();
+</script>
+{% endblock %}

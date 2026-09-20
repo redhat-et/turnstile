@@ -5,7 +5,7 @@ Requires DATABASE_URL in the environment (same as the app).
 
 Examples:
   python3 manage.py db-init
-  python3 manage.py seed-user github:modden --approver
+  python3 manage.py seed-user github:mrodden --approver
   python3 manage.py seed-user github:maryam
   python3 manage.py mint-key github:maryam work-laptop
   python3 manage.py approve <user_id>
@@ -56,7 +56,7 @@ def mint_key(who: str, name: str) -> None:
 
 def seed_user(identifier: str, approver: bool) -> None:
     if ":" not in identifier:
-        sys.exit("identifier must be provider:value, e.g. github:modden")
+        sys.exit("identifier must be provider:value, e.g. github:mrodden")
     provider, subject = identifier.split(":", 1)
     provider = provider.lower()
     subject = subject.lower()

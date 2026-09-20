@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Turnstile — access needed{% endblock %}
+{% block content %}
+{% if reason == "approver role required" %}
+  <h1>Approver role required</h1>
+  <p class="muted">You're signed in{% if user %} as <strong>{{ user.username }}</strong>{% endif %},
+  but this page requires the approver role.</p>
+  <p><a href="/"><button>Back to home</button></a></p>
+{% else %}
+  <h1>You're signed in, but you don't have access yet.</h1>
+  <p class="muted">You authenticated successfully{% if user %} as <strong>{{ user.username }}</strong>{% endif %},
+  but{% if user and user.status == "rejected" %} your request for access was not approved. Contact an approver
+  if you think this is a mistake.{% else %} your access is pending approval.{% endif %}</p>
+  {% if not user %}
+    <p class="muted">Please <a href="/auth/login">sign in</a> to request access.</p>
+  {% elif user.status == "pending" %}
+    <p><button id="req">Request access</button></p>
+    <div id="flash" class="flash"></div>
+    <script>
+      document.getElementById("req").addEventListener("click", async () => {
+        const r = await fetch("/_ui/access/request", {method:"POST", headers:{"X-CSRF-Token":"{{ csrf }}"}});
+        const j = await r.json();
+        const f = document.getElementById("flash");
+        f.textContent = r.ok ? "Request submitted — you'll get access once an approver approves it."
+                            : ("Error: " + (j.detail || r.status));
+        f.className = "flash show " + (r.ok ? "good" : "bad");
+      });
+    </script>
+  {% else %}
+    <p><a href="/"><button>Back to home</button></a></p>
+  {% endif %}
+{% endif %}
+{% endblock %}

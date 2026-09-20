@@ -98,7 +98,7 @@ def login(client, monkeypatch):
 @pytest.fixture()
 def csrf(client):
     def get():
-        me = client.get("/api/v1/me").json()
+        me = client.get("/_ui/me").json()
         from app import security
         return security.csrf_token(me["id"])
     return get

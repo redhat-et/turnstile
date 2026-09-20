@@ -3,7 +3,7 @@
 {% block content %}
 {% if not user %}
   <h1>One place for keys and usage.</h1>
-  <p class="muted">Turnstile lets you request access, mint <code>ts-</code> API keys, and track
+  <p class="muted">Turnstile lets you request access, mint <code>ts-</code> model keys, and track
   your token usage on the model gateway. Sign in to get started.</p>
   <p><a href="/auth/login"><button>Sign in with GitHub</button></a></p>
 {% elif user.status == "pending" %}
@@ -14,7 +14,7 @@
   <div id="flash" class="flash"></div>
   <script>
     document.getElementById("req").addEventListener("click", async () => {
-      const r = await fetch("/api/access/request", {method:"POST", headers:{"X-CSRF-Token":"{{ csrf }}"}});
+      const r = await fetch("/_ui/access/request", {method:"POST", headers:{"X-CSRF-Token":"{{ csrf }}"}});
       const j = await r.json();
       const f = document.getElementById("flash");
       f.textContent = r.ok ? "Request submitted — you'll get access once an approver approves it."
@@ -27,8 +27,104 @@
   <p class="muted">Your request for access was not approved. Contact an approver if you think this is a mistake.</p>
 {% else %}
   <h1>Welcome, {{ user.username }}</h1>
-  <p class="muted">You have access. Manage your API keys, and (soon) watch your usage land here.</p>
-  <p><a href="/keys"><button>Manage keys</button></a>
+  <p class="muted">You have access. Your <code>ts-</code> key works against the gateway at
+  <code>{{ gateway_url }}</code>. Keys work with all models unless scoped specifically.</p>
+  <p><a href="/keys"><button>Manage model keys</button></a>
   {% if user.is_approver %}<a href="/approvals" style="margin-left:8px"><button class="ghost">Approvals</button></a>{% endif %}</p>
 {% endif %}
+
+<h2>Get started</h2>
+<p class="muted">Welcome to Turnstile — to get started,
+<a href="{{ "/auth/login" if not user else "/keys" }}">create a model key</a>{% if not user %} (sign in with SSO first){% endif %},
+then see <a href="#connect">Connect your tools</a> for how to set up your environment.</p>
+
+<h2>Available models</h2>
+{% if models %}
+<div class="models">
+  {% for m in models %}
+    {% set meta = model_meta.get(m, {}) %}
+    <div class="card model"><span class="mono">{{ m }}</span>{% if meta.get("context") %}<span class="badge">ctx {{ "{:,}".format(meta["context"]) }}</span>{% endif %}</div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">No models configured yet. Set <code>TURNSTILE_MODELS</code> or start using the gateway
+to populate this list.</p>
+{% endif %}
+
+<h2 id="connect">Connect your tools</h2>
+
+<div class="card builder">
+  <div class="brow"><label for="tool">Tool</label>
+    <select id="tool">
+      <option value="opencode">opencode</option>
+      <option value="claude-code">Claude Code</option>
+      <option value="curl">curl</option>
+      <option value="python">Python (openai)</option>
+    </select>
+  </div>
+  <div class="brow"><label for="cmodel">Model</label>
+    <select id="cmodel">
+      {% for m in models %}<option value="{{ m }}">{{ m }}</option>{% else %}<option value="">no models available</option>{% endfor %}
+    </select>
+  </div>
+  <div class="keybox"><pre id="snippet"></pre></div>
+</div>
+
+<style>
+.builder .brow{display:flex;align-items:center;gap:12px;margin:8px 0}
+.builder .brow>label{width:120px;font-size:14px;color:var(--muted);flex-shrink:0}
+.builder .keybox pre{margin:0;white-space:pre-wrap}
+</style>
+<script>
+const GATEWAY = {{ gateway_url | tojson }};
+const META = {{ model_meta | tojson }};
+const TEMPLATES = {
+  opencode: (m, url) => {
+    const ctx = META[m] && META[m].context;
+    const limit = ctx ? `, "limit": { "context": ${ctx}, "output": 16384 }` : "";
+    return `{
+  "provider": {
+    "ts-gateway": {
+      "npm": "@opencode-ai/opencode",
+      "baseURL": "${url}/v1",
+      "apiKey": "ts-…",              // paste your key, or use {file: "/path/to/key"}
+      "models": { "${m}": { "name": "${m}"${limit} } }
+    }
+  },
+  "model": "ts-gateway/${m}"
+}`;
+  },  "claude-code": (m, url) => `export ANTHROPIC_BASE_URL="${url}"
+export ANTHROPIC_API_KEY="ts-…"
+export ANTHROPIC_MODEL="${m}"
+claude`,
+  curl: (m, url) => `curl ${url}/v1/chat/completions \\
+  -H "Authorization: Bearer ts-…" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"${m}",
+       "messages":[{"role":"user","content":"Hello"}]}'`,
+  python: (m, url) => `from openai import OpenAI
+client = OpenAI(base_url="${url}/v1", api_key="ts-…")
+resp = client.chat.completions.create(
+  model="${m}",
+  messages=[{"role": "user", "content": "Hello"}],
+)
+print(resp.choices[0].message.content)`,
+};
+function renderSnippet(){
+  const tool = document.getElementById("tool").value;
+  const model = document.getElementById("cmodel").value;
+  document.getElementById("snippet").textContent = model
+    ? TEMPLATES[tool](model, GATEWAY)
+    : "No models configured. Set TURNSTILE_MODELS or start using the gateway to populate this list.";
+}
+document.getElementById("tool").addEventListener("change", renderSnippet);
+document.getElementById("cmodel").addEventListener("change", renderSnippet);
+renderSnippet();
+</script>
+
+<style>
+.models{display:flex;flex-wrap:wrap;gap:12px}
+.models .model{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.models .model .mono{font-size:14px;word-break:break-all}
+</style>
 {% endblock %}

@@ -158,6 +158,34 @@ def approver_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
+def page_user(request: Request, db: Session = Depends(get_db)) -> User:
+    """For HTML pages: unauthenticated browsers are sent to the SSO login."""
+    token = request.cookies.get(config.COOKIE, "")
+    session = verify_session(token) if token else None
+    if not session or not session.get("uid"):
+        raise HTTPException(302, headers={"Location": "/auth/login"})
+    user = db.get(User, session["uid"])
+    if user is None:
+        raise HTTPException(302, headers={"Location": "/auth/login"})
+    return user
+
+
+def page_active_user(request: Request, db: Session = Depends(get_db)) -> User:
+    """For HTML pages: send unauthenticated browsers to SSO; logged-in-but-not-active
+    users get a 403 (see the HTML 403 handler)."""
+    user = page_user(request, db)
+    if not user.is_active:
+        raise HTTPException(403, "access pending approval")
+    return user
+
+
+def page_approver_user(request: Request, db: Session = Depends(get_db)) -> User:
+    user = page_user(request, db)
+    if not user.is_approver:
+        raise HTTPException(403, "approver role required")
+    return user
+
+
 def set_session_cookie(response, user: User) -> None:
     payload = {"uid": user.id, "exp": _now().timestamp() + config.SESSION_TTL}
     response.set_cookie(

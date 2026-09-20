@@ -1,25 +1,29 @@
 # Turnstile gateway
 
 Two ways to front the model backends. Both validate `ts-` keys against the
-Turnstile app (`POST /internal/keys/validate`) and record usage
-(`POST /internal/usage`); the client key never reaches the model backend.
+Turnstile app (`POST /internal/v1/keys/validate`) and record usage
+(`POST /internal/v1/usage`); the client key never reaches the model backend.
 
 | Artifact | Use | Notes |
 |----------|-----|-------|
-| `python_proxy/proxy.py` | local dev / e2e / self-hosted | lightweight FastAPI, streaming, single upstream |
+| `ts_gateway.py` | local dev / e2e / self-hosted | lightweight FastAPI, streaming, per-model upstream routing (`TURNSTILE_UPSTREAMS`) |
 | `mock_vllm.py` | e2e + local testing | fake vLLM (streaming + usage), requires the gateway's upstream key |
 | `praxis/` | production (OpenShift/k8s) | praxis-ai config + custom Rust filters (`turnstile_auth`, `turnstile_usage`) |
 
-## Python proxy
+## ts_gateway (Python proxy)
 
 ```sh
-TURNSTILE_VALIDATE_URL=http://app:8100/internal/keys/validate \
-TURNSTILE_USAGE_URL=http://app:8100/internal/usage \
+TURNSTILE_VALIDATE_URL=http://app:8100/internal/v1/keys/validate \
+TURNSTILE_USAGE_URL=http://app:8100/internal/v1/usage \
 TURNSTILE_INTERNAL_SECRET=... \
-TURNSTILE_UPSTREAM_URL=http://vllm:8000/v1 \
-TURNSTILE_UPSTREAM_KEY=... \
-uvicorn proxy:app --host 0.0.0.0 --port 8060
+TURNSTILE_UPSTREAMS='{"my-model":{"url":"http://vllm:8000/v1","key":"..."}}' \
+uvicorn gateway.ts_gateway:app --host 0.0.0.0 --port 8060
 ```
+
+`TURNSTILE_UPSTREAMS` maps each advertised model to its upstream (`{url, key}`);
+requests for a model not listed get a `400 model not found`. `/v1/models` is built
+by merging each upstream's own `/v1/models` (cached), so `max_model_len` and
+other fields pass through.
 
 Clients point at the proxy's `/v1` with `Authorization: Bearer ts-...`.
 

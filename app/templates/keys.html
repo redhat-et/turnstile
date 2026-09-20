@@ -1,64 +1,141 @@
 {% extends "base.html" %}
 {% block title %}Turnstile — keys{% endblock %}
 {% block content %}
-<h1>API keys</h1>
+<h1>Model Keys</h1>
 <p class="muted">Each key works against the gateway with <code>Authorization: Bearer ts-…</code>.
 The full key is shown <strong>only once</strong>, at creation.</p>
 
-<div class="card">
-  <h2>Create a key</h2>
+<div class="card create">
+  <h2>Create a model key</h2>
   <form id="create">
-    <label class="muted" for="name">Name</label>
-    <input type="text" id="name" name="name" placeholder="work-laptop" required>
-    <label class="muted" style="margin-left:10px" for="exp">Expires in (optional)</label>
-    <input type="text" id="exp" name="exp" placeholder="30d / 12h / 30m">
-    <button type="submit" style="margin-left:10px">Create</button>
+    <div class="row">
+      <label for="name">Name</label>
+      <input type="text" id="name" name="name" placeholder="work-laptop" required>
+    </div>
+    <div class="row">
+      <label for="exp">Expires in (optional)</label>
+      <input type="text" id="exp" name="exp" placeholder="30d / 12h / 30m">
+    </div>
+    <div class="row">
+      <label for="scope">Models (optional)</label>
+      <div class="picker">
+        <span class="hint">Keys work with all models unless scoped specifically. Add models below to restrict this key.</span>
+        <select id="scope">
+          {% for m in models %}<option value="{{ m }}">{{ m }}</option>{% else %}<option value="">no models available</option>{% endfor %}
+        </select>
+        <button type="button" id="add" class="ghost">Add</button>
+        <div class="tags" id="tags"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="submit">Create key</button>
+    </div>
   </form>
   <div id="flash" class="flash"></div>
   <div id="newkey" style="display:none">
     <p class="hint">Copy this now — it will not be shown again:</p>
-    <div class="keybox" id="keytext"></div>
+    <div class="keyrow">
+      <div class="keybox" id="keytext"></div>
+      <button type="button" id="copy">Copy</button>
+    </div>
   </div>
 </div>
 
 <h2>Your keys</h2>
 <table>
-  <thead><tr><th>Prefix</th><th>Name</th><th>Status</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
-  <tbody id="rows"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+  <thead><tr><th>Prefix</th><th>Name</th><th>Status</th><th>Models</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+  <tbody id="rows"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
 </table>
+
+<style>
+.card.create{border-color:var(--accent)}
+.card.create h2{margin-top:0}
+#create .row{display:flex;align-items:center;gap:12px;margin:8px 0}
+#create .row>label{width:200px;font-size:14px;color:var(--muted);flex-shrink:0}
+#create .row input[type=text]{flex:0 0 260px}
+#create .picker{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#create .tags{display:flex;flex-wrap:wrap;gap:6px}
+#create .tags .tag{display:inline-flex;align-items:center;gap:6px;background:var(--accent-wash);color:var(--accent-ink);
+  border:1px solid var(--line);border-radius:99px;padding:3px 8px;font:600 12px var(--mono)}
+#create .tags .tag .tag-x{background:none;border:none;color:var(--accent-ink);cursor:pointer;font-size:13px;padding:0;line-height:1}
+#create .actions{display:flex;justify-content:flex-end;margin-top:16px}
+#create .picker .hint{width:100%}
+.keyrow{display:flex;gap:10px;align-items:stretch}
+.keyrow .keybox{flex:1}
+</style>
 
 <script>
 const CSRF = "{{ csrf }}";
+let selected = [];
 function badge(s){ const c = {active:"",revoked:"revoked",expired:"expired"}[s]||"pending"; return `<span class="badge ${c}">${s}</span>`; }
 function fmt(t){ return t ? new Date(t).toISOString().slice(0,10) : "—"; }
+function scopes(k){ return (k.model_scopes && k.model_scopes.length) ? k.model_scopes.map(s=>`<span class="badge">${s}</span>`).join(" ") : `<span class="muted">all</span>`; }
+function renderTags(){
+  const box = document.getElementById("tags");
+  box.innerHTML = selected.map(m => `<span class="tag">${m}<button type="button" class="tag-x" data-m="${m}">×</button></span>`).join("");
+}
 async function load(){
-  const r = await fetch("/api/v1/keys");
+  const r = await fetch("/_ui/keys");
   const keys = await r.json();
   const rows = document.getElementById("rows");
-  if (!keys.length){ rows.innerHTML = '<tr><td colspan="7" class="muted">No keys yet.</td></tr>'; return; }
+  if (!keys.length){ rows.innerHTML = '<tr><td colspan="8" class="muted">No keys yet.</td></tr>'; return; }
   rows.innerHTML = keys.map(k => `<tr>
     <td class="mono">${k.key_prefix}</td><td>${k.name}</td><td>${badge(k.status)}</td>
+    <td>${scopes(k)}</td>
     <td>${fmt(k.created_at)}</td><td>${fmt(k.expires_at)}</td><td>${fmt(k.last_used_at)}</td>
     <td>${k.status === "active" ? `<button class="danger" onclick="revoke('${k.id}')">Revoke</button>` : ""}</td>
   </tr>`).join("");
 }
 async function revoke(id){
   if (!confirm("Revoke this key? It will stop working immediately.")) return;
-  await fetch("/api/v1/keys/" + id, {method:"DELETE", headers:{"X-CSRF-Token":CSRF}});
+  await fetch("/_ui/keys/" + id, {method:"DELETE", headers:{"X-CSRF-Token":CSRF}});
   load();
+}
+document.getElementById("add").addEventListener("click", () => {
+  const sel = document.getElementById("scope");
+  const m = sel.value;
+  if (m && !selected.includes(m)){ selected.push(m); renderTags(); }
+  sel.value = sel.options.length ? sel.options[0].value : "";
+});
+document.getElementById("tags").addEventListener("click", (ev) => {
+  const btn = ev.target.closest(".tag-x");
+  if (!btn) return;
+  selected = selected.filter(m => m !== btn.dataset.m);
+  renderTags();
+});
+document.getElementById("copy").addEventListener("click", () => {
+  const key = document.getElementById("keytext").textContent;
+  const btn = document.getElementById("copy");
+  const done = () => { btn.textContent = "Copied ✓"; setTimeout(() => { btn.textContent = "Copy"; }, 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(key).then(done).catch(() => fallbackCopy(key, done));
+  } else {
+    fallbackCopy(key, done);
+  }
+});
+function fallbackCopy(text, done){
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) {}
+  ta.remove();
 }
 document.getElementById("create").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = document.getElementById("flash");
-  const r = await fetch("/api/v1/keys", {method:"POST",
+  const r = await fetch("/_ui/keys", {method:"POST",
     headers:{"Content-Type":"application/json","X-CSRF-Token":CSRF},
     body: JSON.stringify({name: document.getElementById("name").value,
-                         expires_in: document.getElementById("exp").value || null})});
+                         expires_in: document.getElementById("exp").value || null,
+                         model_scopes: selected.length ? selected : null})});
   const j = await r.json();
   if (!r.ok){ f.textContent = "Error: " + (j.detail || r.status); f.className = "flash show bad"; return; }
   document.getElementById("keytext").textContent = j.key;
   document.getElementById("newkey").style.display = "block";
   document.getElementById("name").value = ""; document.getElementById("exp").value = "";
+  selected = [];
+  renderTags();
   load();
 });
 load();

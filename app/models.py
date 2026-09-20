@@ -82,6 +82,29 @@ class ApiKey(Base):
         return "active"
 
 
+class MgmtKey(Base):
+    """tm- keys: long-lived credential for the /api/v1 management API (self-service).
+    Act as their user; revocable like model keys.
+    """
+
+    __tablename__ = "mgmt_keys"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    key_prefix: Mapped[str] = mapped_column(String(48))  # display-only: tm-<first 12 of keyid>...
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    @property
+    def effective_status(self) -> str:
+        return "revoked" if self.revoked_at is not None else "active"
+
+    user: Mapped[User] = relationship()
+
+
 class Usage(Base):
     __tablename__ = "usage"
     __table_args__ = (

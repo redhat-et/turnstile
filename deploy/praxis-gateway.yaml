@@ -1,0 +1,56 @@
+# praxis-ai gateway config for Turnstile (compose/podman deployment).
+#
+# The internal_secret placeholder is substituted by deploy/gateway-entrypoint.sh
+# from $TURNSTILE_INTERNAL_SECRET. The praxis-ai binary is bind-mounted from
+# ../.scratch/praxis/ai/target/debug/praxis-ai (see `make build-gateway`).
+
+listeners:
+  - name: default
+    address: "0.0.0.0:8060"
+    filter_chains:
+      - main
+
+filter_chains:
+  - name: main
+    filters:
+      - filter: turnstile_auth
+        validate_url: "http://app:8100/internal/v1/keys/validate"
+        internal_secret: "CHANGE_ME_TURNSTILE_INTERNAL_SECRET"
+        cache_ttl_secs: 30
+
+      - filter: router
+        routes:
+          - path_prefix: "/"
+            cluster: backend
+
+      - filter: credential_injection
+        clusters:
+          - name: backend
+            header: Authorization
+            env_var: TURNSTILE_UPSTREAM_KEY
+            header_prefix: "Bearer "
+            strip_client_credential: true
+
+      - filter: turnstile_usage
+        usage_url: "http://app:8100/internal/v1/usage"
+        internal_secret: "CHANGE_ME_TURNSTILE_INTERNAL_SECRET"
+        provider: "deepseek"
+        default_model: "deepseek-ai/DeepSeek-V4-Flash-0731"
+
+      - filter: token_count
+        provider: openai
+
+      - filter: load_balancer
+        clusters:
+          - name: backend
+            endpoints:
+              - "llm.example.internal:443"
+            http:
+              authority: "llm.example.internal"
+            tls:
+              sni: "llm.example.internal"
+
+insecure_options:
+  allow_private_endpoints: true
+  # The compose container runs as root; praxis refuses that unless allowed.
+  allow_root: true

@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from .config import config
 
 KEY_PREFIX = "ts-"
+MGMT_KEY_PREFIX = "tm-"
 _KEYID_BYTES = 12
 _SECRET_BYTES = 32
 _DISPLAY_KEYID_CHARS = 12
@@ -49,6 +50,27 @@ def generate_key() -> tuple[str, str, str]:
     return plaintext, key_hash, prefix
 
 
+def generate_mgmt_key() -> tuple[str, str, str]:
+    """Generate a tm- management key. Returns (plaintext_key, key_hash, display_prefix)."""
+    keyid = _encode_base62(secrets.token_bytes(_KEYID_BYTES))
+    secret = _encode_base62(secrets.token_bytes(_SECRET_BYTES))
+    plaintext = f"{MGMT_KEY_PREFIX}{keyid}_{secret}"
+    key_hash = hash_parts(keyid, secret)
+    prefix = f"{MGMT_KEY_PREFIX}{keyid[:_DISPLAY_KEYID_CHARS]}..."
+    return plaintext, key_hash, prefix
+
+
+def parse_mgmt_key(key: str) -> tuple[str, str]:
+    """Split a tm- key into (keyid, secret). Raises ValueError on bad format."""
+    if not key.startswith(MGMT_KEY_PREFIX):
+        raise ValueError("invalid key prefix")
+    body = key[len(MGMT_KEY_PREFIX):]
+    parts = body.split("_", 1)
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise ValueError("invalid key format")
+    return parts[0], parts[1]
+
+
 def parse_key(key: str) -> tuple[str, str]:
     """Split a key into (keyid, secret). Raises ValueError on bad format."""
     if not key.startswith(KEY_PREFIX):
@@ -62,6 +84,11 @@ def parse_key(key: str) -> tuple[str, str]:
 
 def hash_key(key: str) -> str:
     keyid, secret = parse_key(key)
+    return hash_parts(keyid, secret)
+
+
+def hash_mgmt_key(key: str) -> str:
+    keyid, secret = parse_mgmt_key(key)
     return hash_parts(keyid, secret)
 
 

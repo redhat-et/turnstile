@@ -6,6 +6,7 @@ shadowing an attribute.
 """
 from __future__ import annotations
 
+import json
 import os
 
 _DEFAULT_DB = "postgresql+psycopg://turnstile:turnstile@127.0.0.1:5432/turnstile"
@@ -67,6 +68,33 @@ class Config:
     @property
     def INTERNAL_SHARED_SECRET(self) -> str:
         return os.environ.get("TURNSTILE_INTERNAL_SECRET", "")
+
+    # Gateway base URL shown in onboarding snippets (the praxis-ai / python proxy
+    # listener that fronts the upstream providers).
+    @property
+    def GATEWAY_URL(self) -> str:
+        return os.environ.get("TURNSTILE_GATEWAY_URL", "http://127.0.0.1:8060")
+
+    # Canonical list of models the gateway can serve, as JSON keyed by model:
+    #   {"<model>": {"context": 131072}}
+    # When empty, the app falls back to models seen in usage.
+    @property
+    def MODEL_REGISTRY(self) -> dict[str, dict]:
+        try:
+            raw = json.loads(os.environ.get("TURNSTILE_MODELS", "{}") or "{}")
+        except (ValueError, TypeError):
+            return {}
+        return {m: dict(v) for m, v in raw.items() if isinstance(v, dict)}
+
+    @property
+    def MODELS(self) -> list[str]:
+        return list(self.MODEL_REGISTRY)
+
+    # Per-model metadata advertised on the UI (context length, etc.). The app
+    # never sees upstream urls/keys (those stay gateway-side in TURNSTILE_UPSTREAMS).
+    @property
+    def MODEL_META(self) -> dict[str, dict]:
+        return self.MODEL_REGISTRY
 
     def seed_state(self) -> tuple[bool, str]:
         """Describe the seeding config for health/logging. Returns (ok, message)."""

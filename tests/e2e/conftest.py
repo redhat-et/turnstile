@@ -14,7 +14,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 GATEWAY = REPO / "gateway"
-GATEWAY_PY = GATEWAY / "python_proxy"
 POSTGRES_IMAGE = "docker.io/library/postgres:16-alpine"
 
 
@@ -89,7 +88,6 @@ def e2e():
         key = next(l for l in r.stdout.splitlines() if l.startswith("ts-"))
 
         sys.path.insert(0, str(GATEWAY))
-        sys.path.insert(0, str(GATEWAY_PY))
 
         os.environ["DATABASE_URL"] = db_url
         os.environ["SESSION_SECRET"] = "e2e-secret"
@@ -106,16 +104,17 @@ def e2e():
         os.environ["TURNSTILE_VALIDATE_URL"] = f"http://127.0.0.1:{app_port}/internal/v1/keys/validate"
         os.environ["TURNSTILE_USAGE_URL"] = f"http://127.0.0.1:{app_port}/internal/v1/usage"
         os.environ["TURNSTILE_INTERNAL_SECRET"] = "e2e-internal"
-        os.environ["TURNSTILE_UPSTREAM_URL"] = f"http://127.0.0.1:{mock_port}/v1"
-        os.environ["TURNSTILE_UPSTREAM_KEY"] = "e2e-upstream"
-        import proxy as proxy_mod
-        proxy_mod._cache.clear()
+        os.environ["TURNSTILE_UPSTREAMS"] = (
+            f'{{"qwen-flash": {{"url": "http://127.0.0.1:{mock_port}/v1", "key": "e2e-upstream"}}}}')
+        import ts_gateway as gw
+        gw._cache.clear()
+        gw._models_cache.clear()
         proxy_port = _free_port()
 
         servers = [
             _start_server(app_mod.app, app_port, env, "app"),
             _start_server(mock_vllm.app, mock_port, env, "mock"),
-            _start_server(proxy_mod.app, proxy_port, env, "proxy"),
+            _start_server(gw.app, proxy_port, env, "proxy"),
         ]
         yield {
             "app": f"http://127.0.0.1:{app_port}",

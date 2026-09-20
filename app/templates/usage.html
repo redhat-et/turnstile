@@ -14,6 +14,11 @@
 <div class="filters">
   <label>From <input type="date" id="f-from"></label>
   <label>To <input type="date" id="f-to"></label>
+  {% if user.is_approver %}
+  <label>User
+    <select id="f-user"><option value="">me</option><option value="all">all users</option></select>
+  </label>
+  {% endif %}
   <label>Model
     <select id="f-model"><option value="">all</option></select>
   </label>
@@ -30,6 +35,10 @@
 <div class="card">
   <h2>Tokens over time</h2>
   <svg id="chart" viewBox="0 0 640 180" preserveAspectRatio="none" style="width:100%;height:180px"></svg>
+  <table style="margin-top:12px">
+    <thead><tr><th>Period</th><th>Input</th><th>Output</th><th>Requests</th></tr></thead>
+    <tbody id="by-period"><tr><td colspan="4" class="muted">No usage in range.</td></tr></tbody>
+  </table>
 </div>
 
 <h2>By model</h2>
@@ -48,11 +57,13 @@ async function fetchUsage(){
   const params = new URLSearchParams();
   if (document.getElementById("f-from").value) params.set("from", document.getElementById("f-from").value);
   if (document.getElementById("f-to").value) params.set("to", document.getElementById("f-to").value);
+  const u = document.getElementById("f-user");
+  if (u && u.value) params.set("user_id", u.value);
   const m = document.getElementById("f-model").value, k = document.getElementById("f-key").value;
   if (m) params.set("model", m);
   if (k) params.set("key_id", k);
   params.set("bucket", document.getElementById("f-bucket").value);
-  const r = await fetch("/api/v1/usage?" + params);
+  const r = await fetch("/_ui/usage?" + params);
   if (!r.ok){ const f = document.getElementById("flash"); f.textContent = "Error: " + r.status; f.className = "flash show bad"; return; }
   const d = await r.json();
   document.getElementById("t-total").textContent = fmt(d.totals.total_tokens);
@@ -60,6 +71,9 @@ async function fetchUsage(){
   document.getElementById("t-output").textContent = fmt(d.totals.output_tokens);
   document.getElementById("t-req").textContent = fmt(d.totals.requests);
   drawChart(d.series);
+  document.getElementById("by-period").innerHTML = (d.series || []).map(s =>
+    `<tr><td>${(s.ts || "").slice(0, 10)}</td><td>${fmt(s.input_tokens)}</td><td>${fmt(s.output_tokens)}</td><td>${fmt(s.requests)}</td></tr>`).join("") ||
+    '<tr><td colspan="4" class="muted">No usage in range.</td></tr>';
   document.getElementById("by-model").innerHTML = d.by_model.map(x =>
     `<tr><td>${x.model || "—"}</td><td>${fmt(x.requests)}</td><td>${fmt(x.total_tokens)}</td></tr>`).join("") ||
     '<tr><td colspan="3" class="muted">No usage yet.</td></tr>';
@@ -80,23 +94,38 @@ function drawChart(series){
     const h1 = Math.max(1, (s.input_tokens / max) * (H - 30));
     const h2 = Math.max(1, (s.output_tokens / max) * (H - 30));
     const y = H - 20;
-    const inBar = `<rect x="${x}" y="${y - h1}" width="${bw/2 - 1}" height="${h1}" fill="#2F6FB0"><title>in ${s.input_tokens}</title></rect>`;
-    const outBar = `<rect x="${x + bw/2 + 1}" y="${y - h2}" width="${bw/2 - 1}" height="${h2}" fill="#0E7A4B"><title>out ${s.output_tokens}</title></rect>`;
-    const label = `<text x="${x + bw/2}" y="${H - 4}" font-size="9" text-anchor="middle">${(s.ts||"").slice(0,10)}</text>`;
-    svg.insertAdjacentHTML("beforeend", inBar + outBar + label);
+    const inBar = `<rect x="${x}" y="${y - h1}" width="${bw/2 - 1}" height="${h1}" fill="var(--chart-in)"><title>in ${s.input_tokens}</title></rect>`;
+    const outBar = `<rect x="${x + bw/2 + 1}" y="${y - h2}" width="${bw/2 - 1}" height="${h2}" fill="var(--chart-out)"><title>out ${s.output_tokens}</title></rect>`;
+    const label = `<text x="${x + bw/2}" y="${y - 4}" font-size="9" text-anchor="middle" fill="var(--ink)">${(s.ts||"").slice(0,10)}</text>`;
+    const total = `<text x="${x + bw/2}" y="${Math.min(y - h1, y - h2) - 4}" font-size="9" text-anchor="middle" fill="var(--muted)">${fmt(s.input_tokens + s.output_tokens)}</text>`;
+    svg.insertAdjacentHTML("beforeend", inBar + outBar + label + total);
   });
-  if (!series.length) svg.insertAdjacentHTML("beforeend", `<text x="320" y="90" text-anchor="middle" fill="#8A988F" font-size="13">No usage in range</text>`);
+  if (!series.length) svg.insertAdjacentHTML("beforeend", `<text x="320" y="90" text-anchor="middle" fill="var(--muted)" font-size="13">No usage in range</text>`);
 }
 async function init(){
-  const mr = await fetch("/api/v1/usage/models");
+  const usel = document.getElementById("f-user");
+  if (usel) {
+    const ur = await fetch("/_ui/users");
+    (await ur.json()).forEach(u => {
+      const o = document.createElement("option");
+      o.value = u.id; o.textContent = u.username;
+      usel.appendChild(o);
+    });
+  }
+  const mr = await fetch("/_ui/models");
   const msel = document.getElementById("f-model");
   (await mr.json()).models.forEach(m => msel.insertAdjacentHTML("beforeend", `<option value="${m}">${m}</option>`));
-  const kr = await fetch("/api/v1/keys");
+  const kr = await fetch("/_ui/keys");
   const ksel = document.getElementById("f-key");
   (await kr.json()).forEach(k => ksel.insertAdjacentHTML("beforeend", `<option value="${k.id}">${k.key_prefix}</option>`));
   fetchUsage();
 }
-["f-from","f-to","f-model","f-key","f-bucket"].forEach(id => document.getElementById(id).addEventListener("change", fetchUsage));
+["f-from","f-to","f-model","f-key","f-bucket"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("change", fetchUsage);
+});
+const _fuser = document.getElementById("f-user");
+if (_fuser) _fuser.addEventListener("change", fetchUsage);
 init();
 </script>
 <style>
@@ -106,6 +135,7 @@ init();
 .card.mini .k{font-size:12px;color:var(--muted);margin-top:2px}
 .filters{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:14px 0}
 .filters label{font-size:13px;color:var(--muted)}
-.filters input,.filters select{padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+.filters input,.filters select{padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:13px;width:190px;background:var(--surface);color:var(--ink)}
+.filters input[type=date]{width:160px}
 </style>
 {% endblock %}

@@ -8,7 +8,7 @@ def _headers():
 def _mint(client, login, csrf, monkeypatch):
     monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:modden")
     login("modden")
-    created = client.post("/api/v1/keys", json={"name": "k"}, headers={"X-CSRF-Token": csrf()}).json()
+    created = client.post("/_ui/keys", json={"name": "k"}, headers={"X-CSRF-Token": csrf()}).json()
     return created
 
 
@@ -24,7 +24,7 @@ def test_usage_ingest_attributed(client, login, csrf, monkeypatch):
     from app.db import SessionLocal
     from app.models import Usage
     created = _mint(client, login, csrf, monkeypatch)
-    me = client.get("/api/v1/me").json()
+    me = client.get("/_ui/me").json()
     r = client.post("/internal/v1/usage", json={
         "events": [{
             "key_id": created["id"], "user_id": me["id"], "model": "qwen",
@@ -44,7 +44,7 @@ def test_usage_duplicate_request_id_skipped(client, login, csrf, monkeypatch):
     from app.db import SessionLocal
     from app.models import Usage
     created = _mint(client, login, csrf, monkeypatch)
-    me = client.get("/api/v1/me").json()
+    me = client.get("/_ui/me").json()
     ev = {"key_id": created["id"], "user_id": me["id"], "model": "qwen",
           "total_tokens": 5, "request_id": "dup-1"}
     r1 = client.post("/internal/v1/usage", json={"events": [ev]}, headers=_headers())

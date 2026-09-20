@@ -11,7 +11,7 @@
 <script>
 const CSRF = "{{ csrf }}";
 async function load(){
-  const r = await fetch("/api/v1/access/requests");
+  const r = await fetch("/_ui/access/requests");
   const reqs = await r.json();
   const rows = document.getElementById("rows");
   if (!reqs.length){ rows.innerHTML = '<tr><td colspan="4" class="muted">No pending requests.</td></tr>'; return; }
@@ -24,7 +24,7 @@ async function load(){
 }
 async function decide(id, action){
   const f = document.getElementById("flash");
-  const r = await fetch(`/api/v1/access/requests/${id}/${action}`, {method:"POST", headers:{"X-CSRF-Token":CSRF}});
+  const r = await fetch(`/_ui/access/requests/${id}/${action}`, {method:"POST", headers:{"X-CSRF-Token":CSRF}});
   const j = await r.json();
   if (!r.ok){ f.textContent = "Error: " + (j.detail || r.status); f.className = "flash show bad"; return; }
   load();
