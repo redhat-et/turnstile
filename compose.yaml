@@ -22,6 +22,7 @@ services:
       DATABASE_URL: postgresql+psycopg://turnstile:turnstile@db:5432/turnstile
       TURNSTILE_INTERNAL_SECRET: ${TURNSTILE_INTERNAL_SECRET:-dev-compose-secret}
       TURNSTILE_GATEWAY_URL: ${TURNSTILE_GATEWAY_URL:-http://127.0.0.1:8060}
+      TURNSTILE_PUBLIC_URL: ${TURNSTILE_PUBLIC_URL:-http://localhost:8100}
       TURNSTILE_MODELS: ${TURNSTILE_MODELS:-}
       TURNSTILE_SEED_ACTIVE: ${TURNSTILE_SEED_ACTIVE:-}
       TURNSTILE_APPROVERS: ${TURNSTILE_APPROVERS:-}
@@ -69,5 +70,27 @@ services:
     depends_on:
       - app
 
+  # Hosted front: reverse proxy for a public FQDN with automatic TLS via
+  # Let's Encrypt. Path-routed: /v1/* -> ts_gateway (proxy), everything else
+  # (UI + /api + /auth) -> app. Requires TURNSTILE_HOST=<fqdn> resolving to
+  # this host on 80/443. Not started by `make up`; use `make up-hosted`.
+  caddy:
+    image: docker.io/library/caddy:2
+    profiles: ["hosted"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      TURNSTILE_HOST: ${TURNSTILE_HOST:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+      - proxy
+
 volumes:
   db-data:
+  caddy-data:
+  caddy-config:

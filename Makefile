@@ -7,7 +7,7 @@ COMPOSE := .venv/bin/podman-compose
 # out-of-tree path dependency; the praxis build auto-registers its filters.
 PRAXIS_AI := $(CURDIR)/../.scratch/praxis/ai
 
-.PHONY: setup run test itest unit app-down build-gateway validate-gateway compose-install up up-proxy up-praxis down down-clean test-ui
+.PHONY: setup run test itest unit app-down build-gateway validate-gateway compose-install up up-proxy up-hosted up-praxis down down-clean test-ui
 
 setup:
 	python3 -m venv .venv
@@ -61,6 +61,14 @@ up:
 
 up-proxy:
 	$(MAKE) up
+
+# up-hosted: db + app + ts_gateway + Caddy for a public FQDN with automatic
+# TLS (Let's Encrypt). Requires TURNSTILE_HOST=<fqdn> resolving to this host.
+up-hosted:
+	@test -n "$${TURNSTILE_HOST}" || (echo "TURNSTILE_HOST=<fqdn> is required (e.g. TURNSTILE_HOST=turnstile.example.com)" && exit 1)
+	$(COMPOSE) --profile proxy --profile hosted build app
+	$(COMPOSE) --profile proxy --profile hosted up -d
+	@echo "Hosted: https://$${TURNSTILE_HOST}  (UI+API via Caddy; /v1 -> gateway)"
 
 up-praxis: build-gateway
 	$(COMPOSE) --profile praxis build app

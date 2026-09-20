@@ -46,6 +46,7 @@ make itest       # integration tests (spins a throwaway Postgres via podman)
 | `TURNSTILE_SEED_ACTIVE` / `TURNSTILE_APPROVERS` | bootstrap cohort + approvers (`provider:identifier`) |
 | `TURNSTILE_INTERNAL_SECRET` | shared secret for `/internal/*` |
 | `TURNSTILE_GATEWAY_URL` | gateway base URL shown in onboarding snippets (default `http://127.0.0.1:8060`) |
+| `TURNSTILE_PUBLIC_URL` | app public base URL used for the GitHub OAuth callback (default `http://localhost:8100`; set to `https://<fqdn>` when hosted) |
 | `TURNSTILE_MODELS` | canonical gateway model list (`model1,model2`); keys may be scoped to these |
 
 ## Praxis gateway
@@ -79,6 +80,25 @@ make down           # stop + remove containers (keeps the db volume)
 make down-clean   # also delete the db volume
 make test-ui      # Playwright UI tests (separate suite; needs `make up` first)
 ```
+
+## Hosted (public FQDN, TLS via Caddy)
+
+`make up-hosted` runs the same stack plus a Caddy front on 80/443 that
+path-routes `/v1/*` to the gateway and everything else (UI, `/api`, `/auth`) to
+the app, obtaining a Let's Encrypt certificate automatically.
+
+```sh
+make up-hosted TURNSTILE_HOST=turnstile.example.com
+```
+
+Before that:
+
+- Set `TURNSTILE_PUBLIC_URL=https://<fqdn>` (drives the GitHub OAuth callback)
+  and `TURNSTILE_GATEWAY_URL=https://<fqdn>` (onboarding snippets) in `.env`.
+- Register `<fqdn>/auth/callback` in the GitHub OAuth app (alongside the local
+  `http://localhost:8100/auth/callback` entry — both can coexist).
+- Point `<fqdn>` at this host and open 80/443. For a local test without a
+  public FQDN, switch the `tls` line in `deploy/Caddyfile` to `tls internal`.
 
 ## Roadmap
 
