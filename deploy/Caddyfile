@@ -1,13 +1,22 @@
-# Hosted reverse proxy for Turnstile (Caddy). Route: /v1/* -> ts_gateway
-# (model API), everything else (UI + /api + /auth) -> app.
-#
-# Automatic TLS from Let's Encrypt: TURNSTILE_HOST must resolve to this host on
-# ports 80/443. For local testing without a public FQDN, change `tls` to
-# `tls internal` (Caddy's local CA) or comment it out.
-
 # Automatic HTTPS (Let's Encrypt) is on by default for the hostname.
 {$TURNSTILE_HOST} {
 	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	@metrics path /metrics
+	handle @metrics {
+		@whitelist remote_ip {$METRICS_ALLOW}
+		handle @whitelist {
+			reverse_proxy app:8100
+		}
+		respond 403
+	}
 
 	handle /v1/* {
 		reverse_proxy proxy:8060
