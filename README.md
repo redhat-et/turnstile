@@ -16,6 +16,8 @@ turnstile/
 
 - **GitHub OAuth (phase 1)** is authentication only. Authorization is Turnstile's:
   a user is `active` if seeded out of band or approved by an approver.
+  **Internal SSO via OIDC is the planned phase 2 (subject = rhatUUID) and is still
+  pending.**
 - **Access workflow**: unseeded users land on "Request access"; approvers approve/reject.
 - **Out-of-band seeding** (env): `TURNSTILE_SEED_ACTIVE=github:mrodden`, `TURNSTILE_APPROVERS=github:benny`
 - Operator CLI: `python3 manage.py seed-user github:mrodden --approver`, `approve/reject/revoke/promote`, `list-users`.
@@ -98,5 +100,5 @@ Before that:
 - **M3 (done):** versioned paths (`/api/v1/*`, `/internal/v1/*`), usage query API
   (`GET /api/v1/usage`: raw rows with filters + pagination), `/usage` page with
   SVG chart, CSV export, `/metrics`, Caddy `up-hosted`. Gate green.
-- **M5 (pending):** internal OIDC provider (subject = rhatUUID) — waiting on
-  client id/secret from the OIDC provider. The gateway uses `gateway/ts_gateway`.
+- **M5 (pending):** internal SSO via OIDC (subject = rhatUUID) — awaiting the
+  internal IdP's client_id/secret; GitHub OAuth remains the active identity provider.
