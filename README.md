@@ -37,6 +37,8 @@ make test         # unit tests (fast)
 make itest       # integration tests (spins a throwaway Postgres via podman)
 ```
 
+See [docs/scaling.md](docs/scaling.md) for gateway choice and scaling notes.
+
 ### Env
 
 | Variable | Purpose |
