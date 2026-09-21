@@ -83,8 +83,9 @@ Before that:
   and `TURNSTILE_GATEWAY_URL=https://<fqdn>` (onboarding snippets) in `.env`.
 - Register `<fqdn>/auth/callback` in the GitHub OAuth app (alongside the local
   `http://localhost:8100/auth/callback` entry — both can coexist).
-- Point `<fqdn>` at this host and open 80/443. For a local test without a
-  public FQDN, switch the `tls` line in `deploy/Caddyfile` to `tls internal`.
+- Point `<fqdn>` at this host and open 80/443. Automatic HTTPS (Let's Encrypt) is
+  on by default; for a local test without a public FQDN, use `tls internal` in
+  `deploy/Caddyfile`.
 
 ## Roadmap
 

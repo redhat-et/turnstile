@@ -5,7 +5,10 @@
 # ports 80/443. For local testing without a public FQDN, change `tls` to
 # `tls internal` (Caddy's local CA) or comment it out.
 
+# Automatic HTTPS (Let's Encrypt) is on by default for the hostname.
 {$TURNSTILE_HOST} {
+	encode gzip
+
 	handle /v1/* {
 		reverse_proxy proxy:8060
 	}
@@ -13,8 +16,4 @@
 	handle {
 		reverse_proxy app:8100
 	}
-
-	encode gzip
-
-	tls
 }
