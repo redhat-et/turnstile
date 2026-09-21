@@ -30,6 +30,32 @@ turnstile/
   creation; UI/list/detail/logs show only the prefix. Optional per-key `expires_in`.
 - Validation (from the gateway): `POST /internal/v1/keys/validate` (shared secret).
 
+## Gateway (pluggable)
+
+The gateway is a **component**, not part of the app; any proxy can front the model
+backends if it follows the contract. The reference implementation is
+`gateway/ts_gateway.py` (python). A **Rust (praxis-ai) prototype existed but is
+currently abandoned** (kept in git history).
+
+**Contract** — integrate via the app's internal APIs (header `X-Turnstile-Internal`):
+
+1. **Auth check** — validate `Authorization: Bearer ts-...` via
+   `POST /internal/v1/keys/validate`, passing the requested model so the app
+   enforces the key's `model_scopes` (TTL-cached); 401 across `/v1` without a valid key.
+2. **Credential swap (token pop/push)** — replace the client's `ts-` key with the
+   upstream's key (`TURNSTILE_UPSTREAMS`); the client key never reaches the backend,
+   the upstream key never reaches the client.
+3. **Usage tracking** — at end of stream, post the upstream's `usage`
+   (`prompt`/`completion`/`total`/`cached`) + `duration_ms` + unique `request_id` to
+   `POST /internal/v1/usage` (idempotent ingest).
+
+**Optional** — the client-facing surface is a deployment choice: an OpenAI-compatible
+`/v1/chat/completions` relay (non-stream + SSE), model → upstream routing (unknown →
+400), and a `/v1/models` catalog that may be **static from `TURNSTILE_UPSTREAMS`,
+merged from each upstream's `/v1/models`, or omitted**.
+
+(Both internal endpoints carry OpenAPI examples; `ts_gateway` is the reference.)
+
 ## Run
 
 ```sh
