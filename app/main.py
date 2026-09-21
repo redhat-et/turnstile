@@ -126,7 +126,8 @@ def auth_login(request: Request):
         raise HTTPException(503, "GITHUB_CLIENT_ID not configured")
     url, state = login_url()
     resp = RedirectResponse(url)
-    resp.set_cookie("ts_oauth_state", state, httponly=True, samesite="lax", max_age=600)
+    resp.set_cookie("ts_oauth_state", state, httponly=True, samesite="lax", max_age=600,
+                   secure=config.PUBLIC_URL.startswith("https://"))
     return resp
 
 

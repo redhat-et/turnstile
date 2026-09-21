@@ -191,6 +191,7 @@ def set_session_cookie(response, user: User) -> None:
     response.set_cookie(
         config.COOKIE, sign_session(payload),
         httponly=True, samesite="lax", max_age=config.SESSION_TTL,
+        secure=config.PUBLIC_URL.startswith("https://"),
     )
 
 
