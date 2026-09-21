@@ -38,6 +38,7 @@ make itest       # integration tests (spins a throwaway Postgres via podman)
 ```
 
 See [docs/scaling.md](docs/scaling.md) for gateway choice and scaling notes.
+See [docs/deploy.md](docs/deploy.md) for the hosting/deployment plan.
 
 ### Env
 
