@@ -12,8 +12,6 @@ def test_builder_snippets(ui, page):
     assert "curl " in page.text_content("#snippet")
     page.select_option("#tool", "python")
     assert 'OpenAI(base_url="' in page.text_content("#snippet")
-    page.select_option("#tool", "claude-code")
-    assert "ANTHROPIC_BASE_URL" in page.text_content("#snippet")
     page.select_option("#tool", "opencode")
     snip = page.text_content("#snippet")
     assert '"output": 16384' in snip

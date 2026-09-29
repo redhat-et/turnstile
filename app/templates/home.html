@@ -57,7 +57,6 @@ to populate this list.</p>
   <div class="brow"><label for="tool">Tool</label>
     <select id="tool">
       <option value="opencode">opencode</option>
-      <option value="claude-code">Claude Code</option>
       <option value="curl">curl</option>
       <option value="python">Python (openai)</option>
     </select>
@@ -93,11 +92,7 @@ const TEMPLATES = {
   },
   "model": "ts-gateway/${m}"
 }`;
-  },  "claude-code": (m, url) => `export ANTHROPIC_BASE_URL="${url}"
-export ANTHROPIC_API_KEY="ts-…"
-export ANTHROPIC_MODEL="${m}"
-claude`,
-  curl: (m, url) => `curl ${url}/v1/chat/completions \\
+  },  curl: (m, url) => `curl ${url}/v1/chat/completions \\
   -H "Authorization: Bearer ts-…" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"${m}",
