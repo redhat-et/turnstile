@@ -38,6 +38,9 @@ from .models import ApiKey, MgmtKey, Usage, User, audit
 
 log = logging.getLogger("turnstile")
 logging.basicConfig(level=logging.INFO)
+from .tracing import init_tracing
+
+_tracing_on = init_tracing("turnstile-app")
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 app = FastAPI(
@@ -92,6 +95,17 @@ async def _metrics_http(request: Request, call_next):
     path = getattr(route, "path", None) or request.url.path
     HTTP_REQUESTS.labels(method=request.method, route=path, status=response.status_code).inc()
     return response
+
+
+if _tracing_on:
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+    from .db import engine
+
+    FastAPIInstrumentor.instrument_app(app)
+    HTTPXClientInstrumentor().instrument()
+    SQLAlchemyInstrumentor().instrument(engine=engine)
 
 
 @app.get("/metrics", tags=["System"], include_in_schema=False)
