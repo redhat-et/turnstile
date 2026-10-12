@@ -69,6 +69,10 @@ class Config:
     def INTERNAL_SHARED_SECRET(self) -> str:
         return os.environ.get("TURNSTILE_INTERNAL_SECRET", "")
 
+    @property
+    def OTEL_EXPORTER_OTLP_ENDPOINT(self) -> str:
+        return os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+
     # Gateway base URL shown in onboarding snippets (the ts_gateway proxy that
     # fronts the upstream providers).
     @property
