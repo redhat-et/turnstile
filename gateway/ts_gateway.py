@@ -42,7 +42,18 @@ MODELS_TTL = int(os.environ.get("TURNSTILE_MODELS_TTL", "60"))
 
 _upstreams: dict[str, dict[str, str]] = json.loads(os.environ.get("TURNSTILE_UPSTREAMS", "{}"))
 
+from app.tracing import init_tracing
+
+_tracing_on = init_tracing("turnstile-gateway")
+
 app = FastAPI(title="turnstile-gateway", docs_url=None, redoc_url=None, openapi_url=None)
+
+if _tracing_on:
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+
+    FastAPIInstrumentor.instrument_app(app)
+    HTTPXClientInstrumentor().instrument()
 
 _cache: dict[str, tuple[float, dict]] = {}
 _models_cache: dict[str, tuple[float, list[dict]]] = {}
