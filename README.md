@@ -30,6 +30,20 @@ turnstile/
   creation; UI/list/detail/logs show only the prefix. Optional per-key `expires_in`.
 - Validation (from the gateway): `POST /internal/v1/keys/validate` (shared secret).
 
+## Retained mock image
+
+For EnMaaS stage/load tests, the load-capable mock is published temporarily as:
+
+```text
+quay.io/modden/enmaas-api:turnstile-mock
+quay.io/modden/enmaas-api:turnstile-mock-1021617
+```
+
+The mock image contains no provider key. `EXPECTED_KEY` is supplied at runtime.
+Useful load-test env: `MOCK_LATENCY_MS`, `STREAM_DELAY_MS`,
+`MOCK_PROMPT_TOKENS`, `MOCK_COMPLETION_TOKENS`, `MOCK_CACHED_TOKENS`,
+`LOG_SAMPLE_RATE`, and `LOG_BODY` (off by default).
+
 ## Gateway (pluggable)
 
 The gateway is a **component**, not part of the app; any proxy can front the model
