@@ -1,0 +1,17 @@
+FROM docker.io/library/python:3.13-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /srv/mock
+
+RUN pip install --no-cache-dir "fastapi" "uvicorn[standard]"
+
+COPY gateway/mock_vllm.py /srv/mock/mock_vllm.py
+
+RUN useradd --uid 1001 --no-create-home --shell /usr/sbin/nologin mock
+USER 1001
+
+EXPOSE 8050
+
+CMD ["python", "-m", "uvicorn", "mock_vllm:app", "--host", "0.0.0.0", "--port", "8050"]
