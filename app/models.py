@@ -34,7 +34,7 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     provider: Mapped[str] = mapped_column(String(16))  # "github" (phase 1), "oidc" (phase 2)
-    subject: Mapped[str] = mapped_column(String(255))  # stable provider id (rhatUUID later)
+    subject: Mapped[str] = mapped_column(String(255))  # stable provider subject id
     username: Mapped[str] = mapped_column(String(255))  # handle / login / email
     email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     display_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)

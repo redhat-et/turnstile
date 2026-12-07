@@ -15,8 +15,8 @@ def test_home_pending_shows_request(client, login):
 
 
 def test_keys_page_renders_for_active(client, login, monkeypatch):
-    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:modden")
-    login("modden")
+    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:alice")
+    login("alice")
     r = client.get("/keys")
     assert r.status_code == 200
     assert "Create a model key" in r.text
@@ -24,17 +24,17 @@ def test_keys_page_renders_for_active(client, login, monkeypatch):
 
 
 def test_approvals_page_for_approver(client, login, monkeypatch):
-    monkeypatch.setenv("TURNSTILE_APPROVERS", "github:benny")
-    login("benny")
+    monkeypatch.setenv("TURNSTILE_APPROVERS", "github:bob")
+    login("bob")
     r = client.get("/approvals")
     assert r.status_code == 200
     assert "Access approvals" in r.text
 
 
 def test_models_page_renders_for_active(client, login, monkeypatch):
-    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:modden")
+    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:alice")
     monkeypatch.setenv("TURNSTILE_MODELS", '{"gpt-x": {"context": 1}, "qwen-flash": {"context": 2}}')
-    login("modden")
+    login("alice")
     r = client.get("/")
     assert r.status_code == 200
     assert "Available models" in r.text
@@ -66,8 +66,8 @@ def test_openapi_docs(client):
 
 
 def test_approvals_denied_for_plain_user(client, login, monkeypatch):
-    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:modden")
-    login("modden")
+    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:alice")
+    login("alice")
     assert client.get("/approvals").status_code == 403
     r = client.get("/approvals", headers={"Accept": "text/html"})
     assert r.status_code == 403
@@ -81,7 +81,7 @@ def test_guarded_pages_redirect_anon_to_login(client):
 
 
 def test_pending_user_gets_html_403(client, login):
-    login("modden")  # not seeded -> pending
+    login("alice")  # not seeded -> pending
     r = client.get("/keys", headers={"Accept": "text/html"})
     assert r.status_code == 403
     assert "don't have access" in r.text

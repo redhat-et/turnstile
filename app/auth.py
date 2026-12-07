@@ -2,8 +2,8 @@
 
 GitHub is authentication only ("who are you"). Authorization is Turnstile's own:
 a user is active if seeded out of band or approved by an approver. The provider
-abstraction keeps the door open for the internal OIDC provider (phase 2), where
-subject will be the stable rhatUUID.
+abstraction keeps the door open for an OIDC provider (phase 2), where subject
+will be the IdP's stable subject identifier.
 """
 from __future__ import annotations
 

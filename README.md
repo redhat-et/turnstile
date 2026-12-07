@@ -1,8 +1,10 @@
 # Turnstile
 
-Internal tool (private repo): keys and usage for your model gateway. A web UI +
+> **Archived:** this repository is no longer maintained.
+
+API key and usage management for OpenAI-compatible model gateways. A web UI +
 HTTP API for access and API key management, fronted by `gateway/ts_gateway` (a
-multimodel proxy that validates `ts-` keys and routes to the model backends).
+multi-model proxy that validates `ts-` keys and routes to the model backends).
 
 ```
 turnstile/
@@ -16,11 +18,11 @@ turnstile/
 
 - **GitHub OAuth (phase 1)** is authentication only. Authorization is Turnstile's:
   a user is `active` if seeded out of band or approved by an approver.
-  **Internal SSO via OIDC is the planned phase 2 (subject = rhatUUID) and is still
-  pending.**
+  **SSO via OIDC is the planned phase 2 (subject = the IdP's stable subject
+  identifier) and is still pending.**
 - **Access workflow**: unseeded users land on "Request access"; approvers approve/reject.
-- **Out-of-band seeding** (env): `TURNSTILE_SEED_ACTIVE=github:mrodden`, `TURNSTILE_APPROVERS=github:benny`
-- Operator CLI: `python3 manage.py seed-user github:mrodden --approver`, `approve/reject/revoke/promote`, `list-users`.
+- **Out-of-band seeding** (env): `TURNSTILE_SEED_ACTIVE=github:alice`, `TURNSTILE_APPROVERS=github:bob`
+- Operator CLI: `python3 manage.py seed-user github:alice --approver`, `approve/reject/revoke/promote`, `list-users`.
 
 ## API keys
 
@@ -30,16 +32,10 @@ turnstile/
   creation; UI/list/detail/logs show only the prefix. Optional per-key `expires_in`.
 - Validation (from the gateway): `POST /internal/v1/keys/validate` (shared secret).
 
-## Retained mock image
+## Mock image
 
-For EnMaaS stage/load tests, the load-capable mock is published temporarily as:
-
-```text
-quay.io/modden/enmaas-api:turnstile-mock
-quay.io/modden/enmaas-api:turnstile-mock-1021617
-```
-
-The mock image contains no provider key. `EXPECTED_KEY` is supplied at runtime.
+`gateway/mock_vllm.py` can be containerized for load tests. The mock contains no
+provider key; `EXPECTED_KEY` is supplied at runtime.
 Useful load-test env: `MOCK_LATENCY_MS`, `STREAM_DELAY_MS`,
 `MOCK_PROMPT_TOKENS`, `MOCK_COMPLETION_TOKENS`, `MOCK_CACHED_TOKENS`,
 `LOG_SAMPLE_RATE`, and `LOG_BODY` (off by default).
@@ -140,5 +136,9 @@ Before that:
 - **M3 (done):** versioned paths (`/api/v1/*`, `/internal/v1/*`), usage query API
   (`GET /api/v1/usage`: raw rows with filters + pagination), `/usage` page with
   SVG chart, CSV export, `/metrics`, Caddy `up-hosted`. Gate green.
-- **M5 (pending):** internal SSO via OIDC (subject = rhatUUID) — awaiting the
-  internal IdP's client_id/secret; GitHub OAuth remains the active identity provider.
+- **M5 (pending):** SSO via OIDC (subject = the IdP's stable subject identifier);
+  GitHub OAuth remains the active identity provider.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

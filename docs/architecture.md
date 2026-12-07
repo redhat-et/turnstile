@@ -23,7 +23,7 @@ flowchart TB
 
   GW -->|"/v1"| SELF["SELF-HOSTED<br/>vLLM on GPU (on-demand)"]
   GW -->|"/v1"| API["API PROVIDERS<br/>Anthropic / OpenAI"]
-  GW -->|"/v1"| MaaS["Maas / OpenShift<br/>qwen"]
+  GW -->|"/v1"| MaaS["MaaS / OpenShift<br/>OpenAI-compatible"]
 ```
 
 - **Keys**: tools call the gateway with a `ts-` key; the gateway validates it against the app

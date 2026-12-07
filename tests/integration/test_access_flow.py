@@ -12,9 +12,9 @@ def test_new_user_is_pending(client, login):
 
 def test_seeded_active_user(client, login, monkeypatch):
     from app.config import config
-    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:modden")
+    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:alice")
     monkeypatch.setenv("TURNSTILE_APPROVERS", "")
-    login("modden")
+    login("alice")
     me = client.get("/_ui/me").json()
     assert me["status"] == "active"
     assert client.get("/_ui/keys").status_code == 200
@@ -23,8 +23,8 @@ def test_seeded_active_user(client, login, monkeypatch):
 def test_seeded_approver(client, login, monkeypatch):
     from app.config import config
     monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "")
-    monkeypatch.setenv("TURNSTILE_APPROVERS", "github:benny")
-    login("benny")
+    monkeypatch.setenv("TURNSTILE_APPROVERS", "github:bob")
+    login("bob")
     me = client.get("/_ui/me").json()
     assert me["status"] == "active"
     assert me["role"] == "approver"
@@ -33,14 +33,14 @@ def test_seeded_approver(client, login, monkeypatch):
 
 def test_approval_flow(client, login, csrf, monkeypatch):
     from app.config import config
-    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:modden")
-    monkeypatch.setenv("TURNSTILE_APPROVERS", "github:benny")
+    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:alice")
+    monkeypatch.setenv("TURNSTILE_APPROVERS", "github:bob")
     login("newbie")
     # request access
     r = client.post("/_ui/access/request", headers={"X-CSRF-Token": csrf()})
     assert r.json()["status"] == "pending"
     # approver sees the request and approves
-    login("benny")
+    login("bob")
     reqs = client.get("/_ui/access/requests").json()
     assert any(u["username"] == "newbie" for u in reqs)
     target = next(u["id"] for u in reqs if u["username"] == "newbie")
@@ -53,10 +53,10 @@ def test_approval_flow(client, login, csrf, monkeypatch):
 
 def test_rejected_user_blocked(client, login, csrf, monkeypatch):
     from app.config import config
-    monkeypatch.setenv("TURNSTILE_APPROVERS", "github:benny")
+    monkeypatch.setenv("TURNSTILE_APPROVERS", "github:bob")
     login("newbie")
     client.post("/_ui/access/request", headers={"X-CSRF-Token": csrf()})
-    login("benny")
+    login("bob")
     reqs = client.get("/_ui/access/requests").json()
     target = next(u["id"] for u in reqs if u["username"] == "newbie")
     client.post(f"/_ui/access/requests/{target}/reject", headers={"X-CSRF-Token": csrf()})
@@ -68,8 +68,8 @@ def test_rejected_user_blocked(client, login, csrf, monkeypatch):
 
 def test_non_approver_cannot_list_requests(client, login, csrf, monkeypatch):
     from app.config import config
-    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:modden")
-    login("modden")
+    monkeypatch.setenv("TURNSTILE_SEED_ACTIVE", "github:alice")
+    login("alice")
     assert client.get("/_ui/access/requests").status_code == 403
 
 

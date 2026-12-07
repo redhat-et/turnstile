@@ -11,8 +11,8 @@ IPs below are placeholders — substitute your real values.
   Caddy (compose `hosted` profile, `make up-hosted`) at `https://<fqdn>`.
   Caddy terminates TLS (Let's Encrypt) and path-routes `/v1/*` to the gateway,
   everything else (UI + `/api` + `/auth`) to the app.
-- **Self-hosted model**: served from the GPU host (physically in Chicago, nearest
-  AWS region used for the always-on box). It is only reachable while that host is up;
+- **Self-hosted model**: served from the GPU host (in the nearest AWS region used
+  for the always-on box). It is only reachable while that host is up;
   when it is torn down, requests for the model fail with an upstream error (accepted
   behavior). Tear it down when idle — the hourly reservation cost stops only on teardown
   (running and shutdown both bill the same hourly rate).
